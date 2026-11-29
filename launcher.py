@@ -89,7 +89,7 @@ def load_cfg():
             d = json.load(f)
     except Exception:
         d = {}
-    d.setdefault("theme", 0); d.setdefault("dark", False); d.setdefault("games", [])
+    d.setdefault("theme", 0); d.setdefault("dark", False); d.setdefault("games", []); d.setdefault("username", "Usuario"); d.setdefault("username", "Usuario")
     return d
 
 
@@ -332,7 +332,7 @@ def th_ps3(t, G):
     for p in parts:
         x = (p[0] * W + t * p[2] * 30) % W; y = (p[1] * H - t * p[2] * 12) % H
         pygame.draw.circle(ov, (255, 255, 255, int(40 + 40 * math.sin(t + p[0] * 9))), (int(x), int(y)), max(1, int(p[2] * S(2.5))))
-    screen.blit(ov, (0, 0)); status(W - S(60), S(60), WHITE)
+    screen.blit(ov, (0, 0)); status(W - S(92), S(60), WHITE)
     names, kinds = ["Ajustes", "Juegos", "Consolas"], ["gear", "pad", "tv"]
     for i in range(3):
         b = max(.35, 1 - abs(i - cpos) * .6)
@@ -356,7 +356,7 @@ def th_ps3(t, G):
 def th_switch(t, G):
     dark = not is_light(); bg = (45, 45, 45) if dark else (235, 235, 235); fg = (235, 235, 235) if dark else (45, 45, 45)
     if not custom_bg(): screen.fill(bg)
-    status(W - S(80), S(70), fg)
+    status(W - S(95), S(62), fg)
     sz, gap, y = S(320), S(44), int(H * .30)
     if not G: txt("No hay juegos. Pulsa Tab o C para añadir.", W // 2, H // 2, 38, fg, a="c")
     for i, g in enumerate(G):
@@ -380,7 +380,7 @@ def th_switch(t, G):
 
 def th_vita(t, G):
     if not custom_bg(): screen.blit(grad((0, 100, 220), (70, 215, 240)), (0, 0)); waves(t, 4, 60, 30, .6)
-    drect((0, 0, 0), (0, 0, W, S(40))); status(W - S(30), S(20), PURE, 22, False)
+    drect((0, 0, 0), (0, 0, W, S(40))); status(W - S(95), S(20), PURE, 22, False)
     if not G: txt("No hay juegos. Pulsa Tab o C para añadir.", W // 2, H // 2, 38, a="c"); return
     cols, d, cw, chh = 5, S(170), S(300), S(285); page = sel // 15; gx = (W - cols * cw) // 2
     for k, i in enumerate(range(page * 15, min(len(G), page * 15 + 15))):
@@ -662,6 +662,96 @@ def draw_player(t):
             drect(INK, (x_ - s - S(3) if i == 0 else x_ + s, y_ - s, S(3), s * 2))
 
 
+rmenu_open = False; rmenu_a = 0.0
+
+def set_rmenu(v):
+    global rmenu_open
+    rmenu_open = v
+
+def edit_username():
+    v = ask("text", "Nombre de usuario", cfg.get("username", "Usuario"))
+    if v and v.strip():
+        cfg["username"] = v.strip()
+        save()
+
+def draw_right_drawer():
+    global rmenu_a, screen
+    rmenu_a += ((1.0 if rmenu_open else 0.0) - rmenu_a) * .3
+    mx, my = pygame.mouse.get_pos()
+    br = pygame.Rect(W - S(74), S(38), S(48), S(48))
+    arect(br, (0, 195, 227, 130) if br.collidepoint(mx, my) or rmenu_open else PILL, S(14))
+    arect(br, INK + (70,), S(14), 2)
+    for k in (-1, 0, 1):
+        y_l = br.centery + k * S(9)
+        pygame.draw.line(screen, INK, (br.x + S(12), y_l), (br.right - S(12), y_l), max(2, S(3)))
+    hits.append((br, "rbtn", 0))
+    if rmenu_a < .02: return
+    w, h = S(280), S(168)
+    x = W - int((w + S(26)) * rmenu_a)
+    y = S(98)
+    rows = []
+    tmp = pygame.Surface((w, h), pygame.SRCALPHA); real = screen; screen = tmp
+    try:
+        arect((0, 0, w, h), (255, 255, 255, 238) if LIGHT else (24, 28, 44, 238), S(22))
+        arect((0, 0, w, h), INK + (90,), S(22), 2)
+        for i, lab in enumerate(["+ Agregar juego", "Opciones"]):
+            rc = pygame.Rect(S(16), S(20) + i * S(68), w - S(32), S(54))
+            ab = rc.move(x, y); on = ab.collidepoint(mx, my)
+            if on: arect(rc, (0, 195, 227, 120), S(14))
+            txt(lab, rc.x + S(18), rc.centery, 24, WHITE, True, maxw=rc.w - S(36))
+            rows.append((ab, i))
+    finally:
+        screen = real
+    tmp.set_alpha(int(255 * rmenu_a)); screen.blit(tmp, (x, y))
+    if rmenu_open:
+        hits.append((pygame.Rect(x, y, w, h), "rmenu", 0))
+        for ab, i in rows: hits.append((ab, "rrow", i))
+
+rmenu_open = False; rmenu_a = 0.0
+
+def set_rmenu(v):
+    global rmenu_open
+    rmenu_open = v
+
+def edit_username():
+    v = ask("text", "Nombre de usuario", cfg.get("username", "Usuario"))
+    if v and v.strip():
+        cfg["username"] = v.strip()
+        save()
+
+def draw_right_drawer():
+    global rmenu_a, screen
+    rmenu_a += ((1.0 if rmenu_open else 0.0) - rmenu_a) * .3
+    mx, my = pygame.mouse.get_pos()
+    br = pygame.Rect(W - S(74), S(38), S(48), S(48))
+    arect(br, (0, 195, 227, 130) if br.collidepoint(mx, my) or rmenu_open else PILL, S(14))
+    arect(br, INK + (70,), S(14), 2)
+    for k in (-1, 0, 1):
+        y_l = br.centery + k * S(9)
+        pygame.draw.line(screen, INK, (br.x + S(12), y_l), (br.right - S(12), y_l), max(2, S(3)))
+    hits.append((br, "rbtn", 0))
+    if rmenu_a < .02: return
+    w, h = S(280), S(168)
+    x = W - int((w + S(26)) * rmenu_a)
+    y = S(98)
+    rows = []
+    tmp = pygame.Surface((w, h), pygame.SRCALPHA); real = screen; screen = tmp
+    try:
+        arect((0, 0, w, h), (255, 255, 255, 238) if LIGHT else (24, 28, 44, 238), S(22))
+        arect((0, 0, w, h), INK + (90,), S(22), 2)
+        for i, lab in enumerate(["+ Agregar juego", "Opciones"]):
+            rc = pygame.Rect(S(16), S(20) + i * S(68), w - S(32), S(54))
+            ab = rc.move(x, y); on = ab.collidepoint(mx, my)
+            if on: arect(rc, (0, 195, 227, 120), S(14))
+            txt(lab, rc.x + S(18), rc.centery, 24, WHITE, True, maxw=rc.w - S(36))
+            rows.append((ab, i))
+    finally:
+        screen = real
+    tmp.set_alpha(int(255 * rmenu_a)); screen.blit(tmp, (x, y))
+    if rmenu_open:
+        hits.append((pygame.Rect(x, y, w, h), "rmenu", 0))
+        for ab, i in rows: hits.append((ab, "rrow", i))
+
 def start_exit():
     global exit_t
     if not exit_t: exit_t = time.time()
@@ -674,11 +764,13 @@ def set_menu(v):
 
 def menu_pick(i):
     set_menu(False)
-    if i == 0: pick_avatar()
+    if i == -1: edit_username()
+    elif i == -1: edit_username()
+    elif i == 0: pick_avatar()
     else: set_theme(MENU[i - 1][1])
 
 
-def draw_avatar_menu():
+def draw_avatar_menu(); draw_right_drawer(); draw_right_drawer():
     global menu_a, screen
     menu_a += ((1.0 if menu_open else 0.0) - menu_a) * .3
     if menu_a < .02: return
@@ -686,7 +778,7 @@ def draw_avatar_menu():
     tmp = pygame.Surface((w, h), pygame.SRCALPHA); real = screen; screen = tmp
     try:
         arect((0, 0, w, h), (255, 255, 255, 228) if LIGHT else (24, 28, 44, 228), S(26)); arect((0, 0, w, h), INK + (90,), S(26), 2)
-        txt("Usuario", S(28), S(40), 30, WHITE, True)
+        ur = pygame.Rect(S(16), S(16), w - S(32), S(48)); u_ab = ur.move(x, y); arect(ur, (0, 195, 227, 90) if u_ab.collidepoint(mx, my) else (255, 255, 255, 18), S(12)); txt(cfg.get("username", "Usuario") + "  ✎", S(28), S(40), 28, WHITE, True, maxw=w - S(56)); rows.append((u_ab, -1))
         for i, lab in enumerate(["Cambiar foto de perfil"] + [n for n, _ in MENU]):
             rc = pygame.Rect(S(16), S(84) + i * S(54) + (S(10) if i else 0), w - S(32), S(46))
             ab = rc.move(x, y); on = ab.collidepoint(mx, my); cur = i > 0 and MENU[i - 1][1] == cfg["theme"]
@@ -1106,8 +1198,9 @@ def act(a):
 def mouse(e):
     global sel, bar, fidx, sset
     click = e.type == pygame.MOUSEBUTTONDOWN and e.button == 1
-    if click and menu_open and not any(k in ("mrow", "menu", "avatar") and rc.collidepoint(e.pos) for rc, k, _ in hits):
-        set_menu(False); return
+    if click and menu_open and not any(k in ("mrow", "menu", "avatar") and rc.collidepoint(e.pos) for rc, k, _ in hits): set_menu(False); return
+    if click and rmenu_open and not any(k in ("rrow", "rmenu", "rbtn") and rc.collidepoint(e.pos) for rc, k, _ in hits): set_rmenu(False); return
+    if click and rmenu_open and not any(k in ("rrow", "rmenu", "rbtn") and rc.collidepoint(e.pos) for rc, k, _ in hits): set_rmenu(False); return
     for rc, kind, i in reversed(hits):
         if not rc.collidepoint(e.pos): continue
         if kind == "game": sel, bar = i, None
@@ -1127,6 +1220,14 @@ def mouse(e):
             elif kind == "mrow": menu_pick(i)
             elif kind == "media": media_key((0xB1, 0xB3, 0xB0)[i])
             elif kind == "gbar": gbar_do(i)
+            elif kind == "rbtn": set_rmenu(not rmenu_open)
+            elif kind == "rrow":
+                set_rmenu(False)
+                open_form(None) if i == 0 else open_settings()
+            elif kind == "rbtn": set_rmenu(not rmenu_open)
+            elif kind == "rrow":
+                set_rmenu(False)
+                open_form(None) if i == 0 else open_settings()
         return
 
 
@@ -1178,7 +1279,7 @@ def main():
         PILL = (255, 255, 255, 205) if LIGHT else (30, 30, 36, 190)
         hits.clear()
         if mode == "home":
-            TH_FN[cfg["theme"]](t, G); draw_player(t); draw_avatar(); draw_actionbar(t); draw_avatar_menu()
+            TH_FN[cfg["theme"]](t, G); draw_player(t); draw_avatar(); draw_actionbar(t); draw_avatar_menu(); draw_right_drawer(); draw_right_drawer()
         elif mode == "settings": draw_settings(t)
         else: draw_form(t)
         if time.time() < toast_msg[1]:
