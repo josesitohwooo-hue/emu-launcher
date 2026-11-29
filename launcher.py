@@ -1141,7 +1141,8 @@ def main():
     global W, H, pos, cpos, ipos, sel, proc, running, INK, PILL, LIGHT
     try: ctypes.windll.user32.SetProcessDPIAware()
     except Exception: pass
-    pygame.init(); pygame.display.set_caption("Emulador Universal"); ico_p = os.path.join(getattr(sys, "_MEIPASS", BASE), "icon.ico"); pygame.display.set_icon(pygame.image.load(ico_p)) if os.path.exists(ico_p) else None; pygame.key.set_repeat(350, 80)
+    pygame.init(); pygame.display.set_caption("Emulador Universal"); try: from PIL import Image as _I; ico_p = os.path.join(getattr(sys, "_MEIPASS", BASE), "icon.ico"); _im = _I.open(ico_p).convert("RGBA"); pygame.display.set_icon(pygame.image.fromstring(_im.tobytes(), _im.size, "RGBA"))
+except Exception: pass; pygame.key.set_repeat(350, 80)
     try: os.makedirs(COVERS, exist_ok=True)
     except Exception: pass
     set_mode(); threading.Thread(target=media_thread, daemon=True).start()
