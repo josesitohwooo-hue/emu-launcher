@@ -888,13 +888,32 @@ def launch(g):
     if not os.path.isfile(emu): return toast("No se encuentra el emulador: " + emu)
     pc = g.get("console") == "PC" and not rom
     if not pc and not os.path.exists(rom): return toast("No se encuentra la ROM/ISO: " + rom)
+    mei = getattr(sys, "_MEIPASS", None)
     try:
-        flags = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0
-        proc = subprocess.Popen([emu] if pc else [emu, rom], cwd=os.path.dirname(os.path.abspath(emu)),
-                                env=clean_env(), creationflags=flags, close_fds=True)
-        pygame.display.iconify()
+        emu_abs = os.path.abspath(emu)
+        emu_dir = os.path.dirname(emu_abs)
+        if os.name == "nt":
+            if mei:
+                try: ctypes.windll.kernel32.SetDllDirectoryW(None)
+                except Exception: pass
+            for k in list(os.environ):
+                if k.upper() in ("_MEIPASS2", "PYTHONHOME", "PYTHONPATH") or k.upper().startswith("_PYI"):
+                    os.environ.pop(k, None)
+            params = "" if pc else ('"%s"' % os.path.abspath(rom))
+            res = ctypes.windll.shell32.ShellExecuteW(None, "open", emu_abs, params, emu_dir, 1)
+            if res <= 32:
+                cmd = ['cmd.exe', '/c', 'start', '""', '/D', emu_dir, emu_abs] + ([] if pc else [os.path.abspath(rom)])
+                subprocess.Popen(cmd, cwd=emu_dir, env=clean_env(), creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            proc = subprocess.Popen([emu_abs] if pc else [emu_abs, rom], cwd=emu_dir, env=clean_env())
+        toast("Iniciando %s..." % g.get("name", "juego"))
     except Exception as ex:
         proc = None; toast("Error al iniciar: %s" % ex)
+    finally:
+        if os.name == "nt" and mei:
+            try: ctypes.windll.kernel32.SetDllDirectoryW(mei)
+            except Exception: pass
+
 
 
 def set_theme(i):
