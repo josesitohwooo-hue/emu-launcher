@@ -281,7 +281,7 @@ def legend(items, fg):
 def th_ps4(t, G):
     if not custom_bg(): screen.blit(grad((0, 55, 145), (0, 112, 209)), (0, 0)); waves(t)
     status(W - S(150), S(58), WHITE)
-        if not G:
+    if not G:
         txt("No hay juegos. Pulsa Tab o C para añadir.", W // 2, H // 2, 40, a="c"); return
     big, sm, gap, x0 = S(430), S(210), S(26), S(120); yb = S(250) + big
     g = G[sel]; bx, by = x0, yb - big
