@@ -2,7 +2,7 @@
 """Emu Launcher: lanzador de emuladores con 5 temas (PS4, PS3, Switch, Vita, Wii).
 Dependencia: pygame. tkinter (incluido en Python) se usa solo para los diálogos de archivos."""
 import json, os, sys, math, time, random, zlib, subprocess, datetime, ctypes, io, threading
-import urllib.request, urllib.parse
+import urllib.request, urllib.parse, re, html as _html
 import tkinter as tk
 from tkinter import filedialog, simpledialog, messagebox
 import pygame
@@ -15,10 +15,14 @@ BARS = {2: [("Ajustes", "settings", "gear"), ("Tema", "theme", "theme"), ("Claro
 FIELDS = [("name", "Nombre del juego", "text"), ("console", "Plataforma", "plat"),
           ("emu", "Ejecutable (.exe)", "exe"), ("rom", "ROM / ISO / EBOOT", "rom"), ("cover", "Cargar portada (PC)", "img")]
 PLATS = ["PS3", "Wii", "Switch", "Vita", "PC"]
-COVERS = os.path.join(BASE, "covers")
+COVERS = os.path.join(BASE, "Caratulas")  # BASE = carpeta real de emu.exe (frozen) o del script
+BROWSER_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+              "Accept-Language": "es-ES,es;q=0.9,en;q=0.8"}
 UA = {"User-Agent": "EmuLauncher/1.0 (uso personal)"}
 DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
-WHITE = (255, 255, 255)
+WHITE = (255, 255, 255); PURE = (254, 254, 254); INK = WHITE; PILL = (30, 30, 36, 190); LIGHT = False
+exit_t = 0.0; menu_open = False; menu_a = 0.0
+MENU = [("PS4", 0), ("PS3", 1), ("PS Vita", 3), ("Nintendo Switch", 2), ("Wii", 4)]
 
 
 def load_cfg():
@@ -67,6 +71,7 @@ def font(px, b=False, name="segoeui,arial"):
 
 def txt(s, x, y, sz=30, col=WHITE, b=False, a="l", sh=False, maxw=None, fn="segoeui,arial"):
     s = str(s)
+    if col == WHITE: col = INK; sh = sh or INK == WHITE
     if maxw:
         while sz > 14 and font(S(sz), b, fn).size(s)[0] > maxw: sz -= 2
         if font(S(sz), b, fn).size(s)[0] > maxw:
@@ -76,16 +81,46 @@ def txt(s, x, y, sz=30, col=WHITE, b=False, a="l", sh=False, maxw=None, fn="sego
     img = f.render(s, True, col)
     r = img.get_rect()
     setattr(r, {"l": "midleft", "c": "center", "r": "midright"}[a], (int(x), int(y)))
-    if sh: screen.blit(f.render(s, True, (0, 0, 0)), r.move(S(2), S(2)))
+    if sh:
+        sd = f.render(s, True, (0, 0, 0)); sd.set_alpha(110); screen.blit(sd, r.move(S(1) + 1, S(1) + 1))
     screen.blit(img, r)
     return r
 
 
+def _s(): return screen
+
+
+def _ss(w, h, col, k):
+    s = pygame.Surface((w * k, h * k), pygame.SRCALPHA); s.fill(tuple(col[:3]) + (0,)); return s
+
+
 def arect(rc, col, r=0, w=0):
     rc = pygame.Rect(rc)
-    s = pygame.Surface(rc.size, pygame.SRCALPHA)
-    pygame.draw.rect(s, col, s.get_rect(), w, border_radius=r)
+    if rc.w < 1 or rc.h < 1: return
+    a = rc.w * rc.h; k = 1 if not r else (4 if a < 30000 else 2 if a < 400000 else 1)
+    s = _ss(rc.w, rc.h, col, k); pygame.draw.rect(s, col, s.get_rect(), w * k, border_radius=r * k)
+    if k > 1: s = pygame.transform.smoothscale(s, rc.size)
     screen.blit(s, rc.topleft)
+
+
+def drect(col, rc, w=0, border_radius=0):
+    rc = pygame.Rect(rc)
+    if border_radius <= 0 or rc.w * rc.h > 400000 or rc.w < 2 or rc.h < 2:
+        return pygame.draw.rect(_s(), col, rc, w, border_radius=max(0, border_radius))
+    arect(rc, col, border_radius, w)
+
+
+def aacircle(col, c, r, w=0):
+    r = int(r)
+    if r <= 0: return
+    k = 4 if r < 40 else 3 if r < 100 else 2; sz = r * 2 + 4
+    s = _ss(sz, sz, col, k); pygame.draw.circle(s, col, (sz * k // 2, sz * k // 2), r * k, min(r, w) * k if w else 0)
+    screen.blit(pygame.transform.smoothscale(s, (sz, sz)), (int(c[0]) - sz // 2, int(c[1]) - sz // 2))
+
+
+def rmask(w, h, r):
+    s = _ss(w, h, WHITE, 2); pygame.draw.rect(s, WHITE + (255,), s.get_rect(), border_radius=r * 2)
+    return pygame.transform.smoothscale(s, (w, h))
 
 
 _g = {}
@@ -131,35 +166,15 @@ def cover(g, w, h, r=0):
         i = font(max(10, h // 2), True).render((g.get("name") or "?")[:1].upper(), True, WHITE)
         out.blit(i, i.get_rect(center=(w // 2, h // 2)))
     if r:
-        m = pygame.Surface((w, h), pygame.SRCALPHA)
-        pygame.draw.rect(m, (255, 255, 255, 255), m.get_rect(), border_radius=r)
-        out.blit(m, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+        out.blit(rmask(w, h, r), (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
     _c[k] = out
     return out
 
 
-_bt = [0, None]
-def batt():
-    if time.time() - _bt[0] > 20:
-        _bt[0] = time.time()
-        try:
-            class P(ctypes.Structure):
-                _fields_ = [("ac", ctypes.c_ubyte), ("fl", ctypes.c_ubyte), ("pct", ctypes.c_ubyte),
-                            ("r", ctypes.c_ubyte), ("l", ctypes.c_ulong), ("f", ctypes.c_ulong)]
-            p = P(); ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(p))
-            _bt[1] = None if p.pct == 255 else p.pct
-        except Exception:
-            _bt[1] = None
-    return _bt[1]
-
-
-def status(xr, y, col, sz=30):
-    b = batt(); w, h = S(40), S(20)
-    r = pygame.Rect(xr - w, y - h // 2, w, h)
-    pygame.draw.rect(screen, col, r, 2, border_radius=3)
-    pygame.draw.rect(screen, col, (r.right, y - h // 5, S(4), h * 2 // 5))
-    pygame.draw.rect(screen, col, (r.x + 3, r.y + 3, int((w - 6) * (100 if b is None else b) / 100), h - 6))
-    txt(datetime.datetime.now().strftime("%H:%M"), r.x - S(16), y, sz, col, a="r")
+def status(xr, y, col, sz=30, pill=True):
+    s = datetime.datetime.now().strftime("%H:%M"); w = font(S(sz), True).size(s)[0]; hh = S(sz) + S(20)
+    if pill: arect((xr - w - S(28), y - hh // 2, w + S(28), hh), PILL, hh // 2)
+    txt(s, xr - S(14), y, sz, col, True, "r")
 
 
 def glyph(k, cx, cy, r, col):
@@ -169,28 +184,28 @@ def glyph(k, cx, cy, r, col):
             a = i * math.pi / 4
             pygame.draw.line(d, col, (cx + math.cos(a) * r * .6, cy + math.sin(a) * r * .6),
                              (cx + math.cos(a) * r, cy + math.sin(a) * r), max(2, int(r * .3)))
-        pygame.draw.circle(d, col, (cx, cy), int(r * .7), w)
+        aacircle(col, (cx, cy), int(r * .7), w)
     elif k == "pad":
-        pygame.draw.rect(d, col, (cx - r, cy - int(r * .55), r * 2, int(r * 1.1)), w, border_radius=int(r * .5))
+        drect(col, (cx - r, cy - int(r * .55), r * 2, int(r * 1.1)), w, border_radius=int(r * .5))
         pygame.draw.line(d, col, (cx - r * .6, cy), (cx - r * .2, cy), w)
         pygame.draw.line(d, col, (cx - r * .4, cy - r * .2), (cx - r * .4, cy + r * .2), w)
-        pygame.draw.circle(d, col, (cx + int(r * .35), cy), max(2, int(r * .1)))
-        pygame.draw.circle(d, col, (cx + int(r * .6), cy - int(r * .12)), max(2, int(r * .1)))
+        aacircle(col, (cx + int(r * .35), cy), max(2, int(r * .1)))
+        aacircle(col, (cx + int(r * .6), cy - int(r * .12)), max(2, int(r * .1)))
     elif k == "tv":
-        pygame.draw.rect(d, col, (cx - r, cy - int(r * .7), r * 2, int(r * 1.3)), w, border_radius=int(r * .15))
+        drect(col, (cx - r, cy - int(r * .7), r * 2, int(r * 1.3)), w, border_radius=int(r * .15))
         pygame.draw.line(d, col, (cx - r * .5, cy + r * .9), (cx + r * .5, cy + r * .9), w)
     elif k == "theme":
-        pygame.draw.circle(d, col, (cx, cy), r, w); pygame.draw.circle(d, col, (cx, cy), int(r * .5))
+        aacircle(col, (cx, cy), r, w); aacircle(col, (cx, cy), int(r * .5))
     elif k == "sun":
-        pygame.draw.circle(d, col, (cx, cy), int(r * .45))
+        aacircle(col, (cx, cy), int(r * .45))
         for i in range(8):
             a = i * math.pi / 4
             pygame.draw.line(d, col, (cx + math.cos(a) * r * .7, cy + math.sin(a) * r * .7),
                              (cx + math.cos(a) * r, cy + math.sin(a) * r), w)
     elif k == "trash":
-        pygame.draw.rect(d, col, (cx - r * .6, cy - r * .4, r * 1.2, r * 1.4), w, border_radius=3)
+        drect(col, (cx - r * .6, cy - r * .4, r * 1.2, r * 1.4), w, border_radius=3)
         pygame.draw.line(d, col, (cx - r * .85, cy - r * .55), (cx + r * .85, cy - r * .55), w)
-        pygame.draw.rect(d, col, (cx - r * .3, cy - r * .9, r * .6, r * .35), w)
+        drect(col, (cx - r * .3, cy - r * .9, r * .6, r * .35), w)
     elif k == "power":
         pygame.draw.arc(d, col, (cx - r, cy - r, r * 2, r * 2), math.radians(120), math.radians(420), w)
         pygame.draw.line(d, col, (cx, cy - r), (cx, cy), w)
@@ -200,7 +215,7 @@ def legend(items, fg):
     x = W - S(60)
     for letter, label in reversed(items):
         r = txt(label, x, H - S(50), 24, fg, a="r"); x = r.x - S(18)
-        pygame.draw.circle(screen, fg, (x - S(14), H - S(50)), S(15), 2)
+        aacircle(fg, (x - S(14), H - S(50)), S(15), 2)
         txt(letter, x - S(14), H - S(50), 20, fg, True, "c"); x -= S(60)
 
 
@@ -209,8 +224,8 @@ def th_ps4(t, G):
     if not custom_bg(): screen.blit(grad((0, 55, 145), (0, 112, 209)), (0, 0)); waves(t)
     status(W - S(150), S(58), WHITE)
     rc = pygame.Rect(W - S(120), S(38), S(56), S(40))
-    pygame.draw.rect(screen, WHITE, (rc.x, rc.y + S(10), rc.w, rc.h - S(10)), 3, border_radius=S(6))
-    pygame.draw.rect(screen, WHITE, (rc.x + S(16), rc.y, S(24), S(14)), 3, border_radius=4)
+    drect(WHITE, (rc.x, rc.y + S(10), rc.w, rc.h - S(10)), 3, border_radius=S(6))
+    drect(WHITE, (rc.x + S(16), rc.y, S(24), S(14)), 3, border_radius=4)
     pygame.draw.line(screen, WHITE, (rc.x, rc.centery + S(4)), (rc.right, rc.centery + S(4)), 2)
     hits.append((rc, "set", 0))
     if not G:
@@ -219,13 +234,13 @@ def th_ps4(t, G):
     g = G[sel]; bx, by = x0, yb - big
     screen.blit(cover(g, big, big), (bx, by))
     w = S(4) + int(S(3) * (1 + math.sin(t * 4)) / 2)
-    pygame.draw.rect(screen, WHITE, (bx - w, by - w, big + 2 * w, big + 2 * w), w)
+    drect(WHITE, (bx - w, by - w, big + 2 * w, big + 2 * w), w)
     hits.append((pygame.Rect(bx, by, big, big), "game", sel))
     tx = bx + big + S(50)
     txt(g["name"], tx, by + S(50), 48, WHITE, True, maxw=S(390), sh=True)
     txt(g.get("console", ""), tx, by + S(110), 28, (190, 215, 255))
     btn = pygame.Rect(tx, by + big - S(64), S(250), S(60))
-    arect(btn, (255, 255, 255, 50), S(30)); pygame.draw.rect(screen, WHITE, btn, 2, border_radius=S(30))
+    arect(btn, (255, 255, 255, 50), S(30)); drect(WHITE, btn, 2, border_radius=S(30))
     txt("Iniciar", btn.centerx, btn.centery, 30, WHITE, True, "c")
     x2 = tx + S(400); old = screen.get_clip(); screen.set_clip(pygame.Rect(x2 - S(10), 0, W, H))
     for i in range(sel + 1, min(len(G), sel + 12)):
@@ -274,14 +289,14 @@ def th_ps3(t, G):
         if y < S(390) or y > H + S(80): continue
         near = max(0, 1 - abs(d)); size = int(S(80) + S(60) * near)
         screen.blit(cover(pl if cat == 1 else {"name": ti}, size, size, S(10)), (int(ix - size // 2), int(y - size // 2)))
-        if near > .9: pygame.draw.rect(screen, WHITE, (ix - size // 2, y - size // 2, size, size), 2, border_radius=S(10))
+        if near > .9: drect(WHITE, (ix - size // 2, y - size // 2, size, size), 2, border_radius=S(10))
         tx = ix + size // 2 + S(26)
         txt(ti, tx, y - S(10) * near, 26 + int(22 * near), (int(120 + 135 * near),) * 3, near > .5, maxw=W - tx - S(40))
         if near > .5: txt(sub, tx, y + S(32), 22, (170, 200, 235), maxw=W - tx - S(40))
 
 
 def th_switch(t, G):
-    dark = cfg["dark"]; bg = (45, 45, 45) if dark else (235, 235, 235); fg = (235, 235, 235) if dark else (45, 45, 45)
+    dark = not is_light(); bg = (45, 45, 45) if dark else (235, 235, 235); fg = (235, 235, 235) if dark else (45, 45, 45)
     if not custom_bg(): screen.fill(bg)
     status(W - S(80), S(70), fg)
     sz, gap, y = S(320), S(44), int(H * .30)
@@ -293,21 +308,21 @@ def th_switch(t, G):
         if i == sel and bar is None:
             w = S(6) + int(S(3) * math.sin(t * 5))
             arect(rc.inflate(S(36), S(36)), (0, 195, 227, 50), S(18))
-            pygame.draw.rect(screen, (0, 195, 227), rc.inflate(S(16), S(16)), w, border_radius=S(12))
+            drect((0, 195, 227), rc.inflate(S(16), S(16)), w, border_radius=S(12))
             txt(g["name"], x, y - S(38), 34, fg, True, maxw=sz + gap)
     bars = BARS[2]
     for j, (lab, _, gl) in enumerate(bars):
         cx, cy = int(W / 2 + (j - 1.5) * S(130)), H - S(130)
-        pygame.draw.circle(screen, (255, 255, 255) if not dark else (75, 75, 75), (cx, cy), S(40))
+        aacircle((255, 255, 255) if not dark else (75, 75, 75), (cx, cy), S(40))
         glyph(gl, cx, cy, S(18), fg); hits.append((pygame.Rect(cx - S(40), cy - S(40), S(80), S(80)), "bar", j))
         if bar == j:
-            pygame.draw.circle(screen, (0, 195, 227), (cx, cy), S(46), S(5)); txt(lab, cx, cy + S(66), 22, fg, a="c")
+            aacircle((0, 195, 227), (cx, cy), S(46), S(5)); txt(lab, cx, cy + S(66), 22, fg, a="c")
     legend([("A", "Iniciar"), ("X", "Ajustes")], fg)
 
 
 def th_vita(t, G):
     if not custom_bg(): screen.blit(grad((0, 100, 220), (70, 215, 240)), (0, 0)); waves(t, 4, 60, 30, .6)
-    pygame.draw.rect(screen, (0, 0, 0), (0, 0, W, S(40))); status(W - S(30), S(20), WHITE, 22)
+    drect((0, 0, 0), (0, 0, W, S(40))); status(W - S(30), S(20), PURE, 22, False)
     if not G: txt("No hay juegos. Pulsa Tab o C para añadir.", W // 2, H // 2, 38, a="c"); return
     cols, d, cw, chh = 5, S(170), S(300), S(285); page = sel // 15; gx = (W - cols * cw) // 2
     for k, i in enumerate(range(page * 15, min(len(G), page * 15 + 15))):
@@ -319,12 +334,12 @@ def th_vita(t, G):
         gl = pygame.Surface((dd, dd), pygame.SRCALPHA)
         pygame.draw.ellipse(gl, (255, 255, 255, 80), (int(dd * .08), int(dd * .03), int(dd * .84), int(dd * .5)))
         screen.blit(gl, (cx - dd // 2, cy - dd // 2))
-        pygame.draw.circle(screen, WHITE, (cx, cy), dd // 2, 4 if on else 2)
-        if on: pygame.draw.circle(screen, (255, 255, 255), (cx, cy), dd // 2 + S(6) + int(S(4) * math.sin(t * 5)), 2)
+        aacircle(WHITE, (cx, cy), dd // 2, 4 if on else 2)
+        if on: aacircle((255, 255, 255), (cx, cy), dd // 2 + S(6) + int(S(4) * math.sin(t * 5)), 2)
         txt(G[i]["name"], cx, cy + dd // 2 + S(26), 24, WHITE, a="c", sh=True, maxw=cw - S(20))
         hits.append((pygame.Rect(cx - dd // 2, cy - dd // 2, dd, dd), "game", i))
     btn = pygame.Rect(W // 2 - S(150), H - S(120), S(300), S(70))
-    arect(btn, (255, 255, 255, 215), S(35)); pygame.draw.rect(screen, WHITE, btn, 3, border_radius=S(35))
+    arect(btn, (255, 255, 255, 215), S(35)); drect(WHITE, btn, 3, border_radius=S(35))
     txt("Iniciar", btn.centerx, btn.centery, 32, (0, 110, 200), True, "c"); hits.append((btn, "game", sel))
     if len(G) > 15: txt("Página %d/%d" % (page + 1, (len(G) - 1) // 15 + 1), W - S(60), H - S(110), 24, a="r")
 
@@ -341,29 +356,29 @@ def th_wii(t, G):
         i = page * 12 + k; r, c = divmod(k, 4); rc = pygame.Rect(gx + c * (cw + gp), gy + r * (ch + gp), cw, ch)
         if i < len(G):
             screen.blit(cover(G[i], cw, ch, S(30)), rc.topleft); hits.append((rc, "game", i))
-            if i == sel and bar is None: pygame.draw.rect(screen, blue, rc.inflate(S(14), S(14)), S(7), border_radius=S(36))
+            if i == sel and bar is None: drect(blue, rc.inflate(S(14), S(14)), S(7), border_radius=S(36))
             else: arect(rc, (0, 0, 0, 40), S(30), 2)
         else:
             arect(rc, (190, 195, 200, 90), S(30)); txt("Wii", rc.centerx, rc.centery, 44, (205, 208, 214), True, "c")
     if G and bar is None:
         ib = pygame.Rect(gx, gy + 3 * ch + 2 * gp + S(24), 4 * cw + 3 * gp, S(80))
-        arect(ib, (255, 255, 255, 235), S(40)); pygame.draw.rect(screen, blue, ib, 3, border_radius=S(40))
+        arect(ib, (255, 255, 255, 235), S(40)); drect(blue, ib, 3, border_radius=S(40))
         txt(G[sel]["name"], ib.x + S(36), ib.centery, 34, (70, 80, 95), True, maxw=ib.w - S(360))
         bt = pygame.Rect(ib.right - S(270), ib.y + S(10), S(250), S(60))
-        pygame.draw.rect(screen, blue, bt, border_radius=S(30)); txt("Comenzar", bt.centerx, bt.centery, 30, WHITE, True, "c")
+        drect(blue, bt, border_radius=S(30)); txt("Comenzar", bt.centerx, bt.centery, 30, WHITE, True, "c")
         hits.append((ib, "game", sel))
     pygame.draw.ellipse(screen, (200, 205, 212), (-int(W * .12), H - S(158), int(W * 1.24), S(700)))
     pygame.draw.ellipse(screen, (226, 230, 234), (-int(W * .12), H - S(150), int(W * 1.24), S(700)))
     for j, (lab, _, gl) in enumerate(BARS[4]):
         cx, cy = (bar_end + S(100) if j == 0 else W - S(170)), H - S(80)
-        pygame.draw.circle(screen, WHITE, (cx, cy), S(62)); pygame.draw.circle(screen, (185, 190, 198), (cx, cy), S(62), 4)
+        aacircle(WHITE, (cx, cy), S(62)); aacircle((185, 190, 198), (cx, cy), S(62), 4)
         glyph(gl, cx, cy - S(12), S(20), (52, 150, 200)); txt(lab, cx, cy + S(32), 20, (90, 100, 115), a="c")
-        if bar == j: pygame.draw.circle(screen, blue, (cx, cy), S(66), S(6))
+        if bar == j: aacircle(blue, (cx, cy), S(66), S(6))
         hits.append((pygame.Rect(cx - S(62), cy - S(62), S(124), S(124)), "bar", j))
     n = datetime.datetime.now()
-    txt(n.strftime("%H:%M"), W // 2, H - S(95), 64, (90, 98, 110), True, "c", fn="consolas,couriernew")
-    txt("%s %d/%d" % (DIAS[n.weekday()], n.day, n.month), W // 2, H - S(40), 26, (110, 118, 130), a="c", fn="consolas,couriernew")
-    if len(G) > 12: txt("%d/%d" % (page + 1, (len(G) - 1) // 12 + 1), W - S(60), gy + S(10), 22, (130, 138, 150), a="r")
+    txt(n.strftime("%H:%M"), W // 2, H - S(95), 64, INK, True, "c", fn="consolas,couriernew")
+    txt("%s %d/%d" % (DIAS[n.weekday()], n.day, n.month), W // 2, H - S(40), 26, INK, a="c", fn="consolas,couriernew")
+    if len(G) > 12: txt("%d/%d" % (page + 1, (len(G) - 1) // 12 + 1), W - S(60), gy + S(10), 22, INK, a="r")
 
 
 TH_FN = [th_ps4, th_ps3, th_switch, th_vita, th_wii]
@@ -381,8 +396,7 @@ def square(im):
 
 def circ(im, d):
     im = pygame.transform.smoothscale(im.convert_alpha(), (d, d))
-    m = pygame.Surface((d, d), pygame.SRCALPHA); pygame.draw.circle(m, WHITE + (255,), (d // 2, d // 2), d // 2)
-    im.blit(m, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+    im.blit(rmask(d, d, d // 2), (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
     return im
 
 
@@ -391,6 +405,19 @@ def fill_surf(im, w, h):
     im = pygame.transform.smoothscale(im, (int(iw * sc) + 1, int(ih * sc) + 1))
     out = pygame.Surface((w, h)); out.blit(im, ((w - im.get_width()) // 2, (h - im.get_height()) // 2))
     return out
+
+
+_lum = {}
+def is_light():
+    p = cfg.get("bg", {}).get(str(cfg["theme"]))
+    if p:
+        k = (p, W, H)
+        if k not in _lum:
+            sf = _bgc.get(k)
+            if sf is None: return cfg["theme"] == 4
+            c = pygame.transform.average_color(sf); _lum[k] = (.2126 * c[0] + .7152 * c[1] + .0722 * c[2]) > 150
+        return _lum[k]
+    return cfg["theme"] == 4 or (cfg["theme"] == 2 and not cfg["dark"])
 
 
 _bgc = {}
@@ -411,7 +438,7 @@ def toggle_bg():
     else:
         v = ask("img", "Imagen de fondo")
         if v: bgs[k] = v
-    save(); _bgc.clear()
+    save(); _bgc.clear(); _lum.clear()
 
 
 _av = {}
@@ -420,9 +447,10 @@ def draw_avatar():
     if k not in _av:
         try: _av[k] = circ(square(pygame.image.load(cfg["avatar"]).convert_alpha()), r * 2)
         except Exception:
-            s = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA); pygame.draw.circle(s, (230, 70, 70), (r, r), r)
-            f = font(r, True).render("P", True, WHITE); s.blit(f, f.get_rect(center=(r, r))); _av[k] = s
-    screen.blit(_av[k], (cx - r, cy - r)); pygame.draw.circle(screen, WHITE, (cx, cy), r, 3)
+            s = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA); s.fill((230, 70, 70, 255))
+            f = font(r, True).render("P", True, WHITE); s.blit(f, f.get_rect(center=(r, r)))
+            s.blit(rmask(r * 2, r * 2, r), (0, 0), special_flags=pygame.BLEND_RGBA_MIN); _av[k] = s
+    screen.blit(_av[k], (cx - r, cy - r)); aacircle(INK, (cx, cy), r, 3)
     hits.append((pygame.Rect(cx - r, cy - r, r * 2, r * 2), "avatar", 0))
 
 
@@ -431,34 +459,70 @@ def pick_avatar():
     if v: cfg["avatar"] = v; _av.clear(); save()
 
 
+def spotify_title():
+    try:
+        u, k = ctypes.windll.user32, ctypes.windll.kernel32; k.OpenProcess.restype = ctypes.c_void_p; res = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def cb(h, _):
+            n = u.GetWindowTextLengthW(h)
+            if n and u.IsWindowVisible(h):
+                b = ctypes.create_unicode_buffer(n + 1); u.GetWindowTextW(h, b, n + 1); pid = ctypes.c_ulong()
+                u.GetWindowThreadProcessId(h, ctypes.byref(pid)); hp = k.OpenProcess(0x1000, False, pid.value)
+                if hp:
+                    nb = ctypes.create_unicode_buffer(520); sz = ctypes.c_ulong(520)
+                    k.QueryFullProcessImageNameW(ctypes.c_void_p(hp), 0, nb, ctypes.byref(sz)); k.CloseHandle(ctypes.c_void_p(hp))
+                    if nb.value.lower().endswith("spotify.exe") and " - " in b.value: res.append(b.value)
+            return True
+        u.EnumWindows(cb, 0)
+        return res[0] if res else None
+    except Exception: return None
+
+
+def media_fallback():
+    """Sin winsdk: lee 'Artista - Canción' del título de la ventana de Spotify (sin portada ni progreso)."""
+    while running:
+        s = spotify_title()
+        if s: a, _, ti = s.partition(" - "); media.update(ok=True, title=ti, artist=a, dur=0, pos=0, playing=True, thumb=None)
+        else: media["ok"] = False
+        time.sleep(2)
+
+
 def media_thread():
     try:
         import asyncio
         from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as M
         from winsdk.windows.storage.streams import DataReader
     except Exception:
-        return
+        return media_fallback()
 
     async def run():
         mgr = await M.request_async(); last = None
         while running:
-            try:
-                s = mgr.get_current_session()
-                if s:
-                    p = await s.try_get_media_properties_async(); tl = s.get_timeline_properties()
-                    media.update(ok=True, title=p.title or "", artist=p.artist or "", dur=tl.end_time.total_seconds(),
-                                 pos=tl.position.total_seconds(), stamp=time.time(),
-                                 playing=int(s.get_playback_info().playback_status) == 4)
-                    if (p.title, p.artist) != last:
-                        last = (p.title, p.artist); media["thumb"] = None
-                        if p.thumbnail:
+            s = mgr.get_current_session(); p = None
+            if s is None: media["ok"] = False
+            else:
+                try:
+                    p = await s.try_get_media_properties_async(); media.update(ok=True, title=p.title or "", artist=p.artist or "")
+                except Exception: media["ok"] = False
+                try:
+                    tl = s.get_timeline_properties()
+                    media.update(dur=(tl.end_time - tl.start_time).total_seconds(), pos=(tl.position - tl.start_time).total_seconds(), stamp=time.time())
+                except Exception: pass
+                try: media["playing"] = int(s.get_playback_info().playback_status) == 4
+                except Exception: pass
+                if p is not None:
+                    key = (p.title, p.artist)
+                    if key != last: media["thumb"] = None
+                    if p.thumbnail and (key != last or media["thumb"] is None):
+                        try:
                             st = await p.thumbnail.open_read_async(); rd = DataReader(st); await rd.load_async(st.size)
                             buf = bytearray(st.size); rd.read_bytes(buf); media["thumb"] = bytes(buf)
-                else: media["ok"] = False
-            except Exception: media["ok"] = False
+                        except Exception: pass
+                    last = key if media["thumb"] is not None or not p.thumbnail else None
             await asyncio.sleep(1)
     try: asyncio.run(run())
-    except Exception: pass
+    except Exception: media_fallback()
 
 
 def media_key(vk):
@@ -472,49 +536,115 @@ def tri(cx, cy, s, col, left=False):
     pygame.draw.polygon(screen, col, [(cx - k * s * .6, cy - s), (cx - k * s * .6, cy + s), (cx + k * s * .8, cy)])
 
 
-_md = {"ang": 0.0, "lt": 0.0, "k": None, "im": None}
+_md = {"ang": 0.0, "lt": 0.0, "k": None, "im": None, "dk": None, "disc": None}
+
+
+def load_img(b):
+    try: return pygame.image.load(io.BytesIO(b)).convert_alpha()
+    except Exception:
+        from PIL import Image
+        im = Image.open(io.BytesIO(b)).convert("RGBA")
+        return pygame.image.fromstring(im.tobytes(), im.size, "RGBA").convert_alpha()
+
+
+def vinyl(d):
+    k = 4; s = pygame.Surface((d * k, d * k), pygame.SRCALPHA); s.fill((20, 20, 24, 0)); c = d * k // 2
+    pygame.draw.circle(s, (22, 22, 26, 255), (c, c), c)
+    for f in (.92, .8, .68, .56): pygame.draw.circle(s, (50, 50, 58, 255), (c, c), int(c * f), k // 2)
+    pygame.draw.circle(s, (30, 215, 96, 255), (c, c), int(c * .34))
+    pygame.draw.arc(s, (255, 255, 255, 80), (int(c * .1), int(c * .1), int(c * 1.8), int(c * 1.8)), .5, 1.2, k * 3)
+    pygame.draw.circle(s, (12, 12, 14, 255), (c, c), max(2, int(c * .07)))
+    return pygame.transform.smoothscale(s, (d, d))
+
+
+def marq(s, x, y, sz, mw, t, b=False):
+    w = font(S(sz), b).size(s)[0]
+    if w <= mw: return txt(s, x, y, sz, WHITE, b)
+    old = screen.get_clip(); screen.set_clip(pygame.Rect(x, y - S(sz), mw, S(sz) * 2)); off = (t * S(35)) % (w + S(50))
+    txt(s, x - off, y, sz, WHITE, b); txt(s, x - off + w + S(50), y, sz, WHITE, b); screen.set_clip(old)
+
+
 def draw_player(t):
-    w, h = S(560), S(76); rc = pygame.Rect((W - w) // 2, S(14), w, h); arect(rc, (0, 0, 0, 120), h // 2)
-    d = h - S(12); cx, cy = rc.x + S(6) + d // 2, rc.centery; mx, my = pygame.mouse.get_pos(); ok = media["ok"]
+    w, h = S(580), S(80); rc = pygame.Rect((W - w) // 2, S(14), w, h)
+    arect(rc, PILL, h // 2); arect(rc, INK + (70,), h // 2, 2)
+    d = h - S(14); cx, cy = rc.x + S(7) + d // 2, rc.centery; mx, my = pygame.mouse.get_pos(); ok = media["ok"]
     th = media["thumb"] if ok else None
     if _md["k"] != th:
         _md["k"] = th; _md["im"] = None
         if th:
-            try: _md["im"] = square(pygame.image.load(io.BytesIO(th)).convert_alpha())
+            try: _md["im"] = square(load_img(th))
             except Exception: pass
     if ok and media["playing"]: _md["ang"] = (_md["ang"] + (t - _md["lt"]) * 45) % 360
-    _md["lt"] = t
-    if _md["im"] is not None:
-        if _md.get("dk") != (id(_md["im"]), d): _md["dk"] = (id(_md["im"]), d); _md["disc"] = circ(_md["im"], d)
-        rot = pygame.transform.rotate(_md["disc"], _md["ang"]); screen.blit(rot, rot.get_rect(center=(cx, cy)))
-    else:
-        pygame.draw.circle(screen, (70, 70, 80), (cx, cy), d // 2); txt("♪", cx, cy, 30, WHITE, a="c")
-    pygame.draw.circle(screen, (20, 20, 25), (cx, cy), max(3, d // 10)); pygame.draw.circle(screen, WHITE, (cx, cy), d // 2, 2)
-    tx = cx + d // 2 + S(14); bx = rc.right - S(140)
-    txt(media["title"] if ok and media["title"] else "Nada reproduciéndose", tx, rc.y + S(20), 22, WHITE, True, maxw=bx - tx)
-    txt(media["artist"] if ok else "Abre Spotify o cualquier reproductor", tx, rc.y + S(42), 17, (200, 205, 215), maxw=bx - tx)
+    _md["lt"] = t; im = _md["im"]
+    key = ("c", id(im), d) if im is not None else ("v", d)
+    if _md["dk"] != key: _md["dk"] = key; _md["disc"] = circ(im, d) if im is not None else vinyl(d)
+    rot = pygame.transform.rotozoom(_md["disc"], -_md["ang"], 1); screen.blit(rot, rot.get_rect(center=(cx, cy)))
+    if im is not None: aacircle((20, 20, 25), (cx, cy), max(3, d // 10))
+    aacircle(INK, (cx, cy), d // 2, 2)
+    tx = cx + d // 2 + S(16); bx = rc.right - S(150); mw = bx - tx; has = ok and media["title"]
+    marq(media["title"] if has else "Nada reproduciéndose", tx, rc.y + S(24), 22, mw, t, True)
+    marq(media["artist"] if has else "Abre Spotify o cualquier reproductor", tx, rc.y + S(48), 17, mw, t)
     dur = media["dur"] if ok else 0
-    p = min(media["pos"] + ((time.time() - media["stamp"]) if media["playing"] else 0), dur) if dur else 0
-    by = rc.bottom - S(12); bw = bx - tx - S(110)
-    pygame.draw.line(screen, (120, 120, 130), (tx, by), (tx + bw, by), S(4))
-    if dur: pygame.draw.line(screen, (30, 215, 96), (tx, by), (tx + int(bw * p / dur), by), S(4))
-    txt("%s / %s" % (fmt(p), fmt(dur)), bx, by, 15, (200, 205, 215), a="r")
+    if dur:
+        p = min(media["pos"] + ((time.time() - media["stamp"]) if media["playing"] else 0), dur)
+        by = rc.bottom - S(11); bw = mw - S(100)
+        pygame.draw.line(screen, (130, 130, 140), (tx, by), (tx + bw, by), S(4))
+        pygame.draw.line(screen, (30, 215, 96), (tx, by), (tx + int(bw * p / dur), by), S(4))
+        txt("%s / %s" % (fmt(p), fmt(dur)), tx + bw + S(10), by, 14, WHITE)
     for i in range(3):
         x_, y_ = rc.right - S(112) + i * S(42), rc.centery; r = S(17); s = S(7)
         br = pygame.Rect(x_ - r, y_ - r, r * 2, r * 2); hits.append((br, "media", i))
-        if br.collidepoint(mx, my): arect(br, (255, 255, 255, 60), r)
+        if br.collidepoint(mx, my): arect(br, (0, 195, 227, 110), r)
         if i == 1:
             if media["playing"]:
-                for o in (-S(5), S(2)): pygame.draw.rect(screen, WHITE, (x_ + o, y_ - s, S(4), s * 2))
-            else: tri(x_, y_, s, WHITE)
+                for o in (-S(5), S(2)): drect(INK, (x_ + o, y_ - s, S(4), s * 2))
+            else: tri(x_, y_, s, INK)
         else:
-            tri(x_ + (S(2) if i == 0 else -S(2)), y_, s, WHITE, i == 0)
-            pygame.draw.rect(screen, WHITE, (x_ - s - S(3) if i == 0 else x_ + s, y_ - s, S(3), s * 2))
+            tri(x_ + (S(2) if i == 0 else -S(2)), y_, s, INK, i == 0)
+            drect(INK, (x_ - s - S(3) if i == 0 else x_ + s, y_ - s, S(3), s * 2))
+
+
+def start_exit():
+    global exit_t
+    if not exit_t: exit_t = time.time()
+
+
+def set_menu(v):
+    global menu_open
+    menu_open = v
+
+
+def menu_pick(i):
+    set_menu(False)
+    if i == 0: pick_avatar()
+    else: set_theme(MENU[i - 1][1])
+
+
+def draw_avatar_menu():
+    global menu_a, screen
+    menu_a += ((1.0 if menu_open else 0.0) - menu_a) * .3
+    if menu_a < .02: return
+    w, h = S(330), S(420); x, y = S(40), S(118) + int((1 - menu_a) * S(14)); mx, my = pygame.mouse.get_pos(); rows = []
+    tmp = pygame.Surface((w, h), pygame.SRCALPHA); real = screen; screen = tmp
+    try:
+        arect((0, 0, w, h), (255, 255, 255, 228) if LIGHT else (24, 28, 44, 228), S(26)); arect((0, 0, w, h), INK + (90,), S(26), 2)
+        txt("Usuario", S(28), S(40), 30, WHITE, True)
+        for i, lab in enumerate(["Cambiar foto de perfil"] + [n for n, _ in MENU]):
+            rc = pygame.Rect(S(16), S(84) + i * S(54) + (S(10) if i else 0), w - S(32), S(46))
+            ab = rc.move(x, y); on = ab.collidepoint(mx, my); cur = i > 0 and MENU[i - 1][1] == cfg["theme"]
+            if on or cur: arect(rc, (0, 195, 227, 110 if on else 70), S(14))
+            txt(lab, rc.x + S(16), rc.centery, 22, WHITE, bool(cur), maxw=rc.w - S(32)); rows.append((ab, i))
+    finally:
+        screen = real
+    tmp.set_alpha(int(255 * menu_a)); screen.blit(tmp, (x, y))
+    if menu_open:
+        hits.append((pygame.Rect(x, y, w, h), "menu", 0))
+        for ab, i in rows: hits.append((ab, "mrow", i))
 
 
 def gbar_do(i):
     global delmode, running
-    if i == 0: running = False
+    if i == 0: start_exit()
     elif i == 1: delmode = not delmode
     elif i == 2: open_settings()
     else: open_form(None)
@@ -530,15 +660,15 @@ def draw_actionbar(t):
     mx, my = pygame.mouse.get_pos(); r = S(26); y = H - S(46); x = S(30)
     pr = pygame.Rect(x, y - r, r * 2 + int(S(84) * pw), r * 2); hov = pr.collidepoint(mx, my)
     pw += ((1.0 if hov else 0.0) - pw) * .25
-    arect(pr, (210, 45, 55, 235) if hov else (30, 30, 36, 190), r); glyph("power", x + r, y, r * .5, WHITE)
-    if pw > .6: txt("Salir", x + r * 2 + S(6), y, 24, WHITE, True)
+    arect(pr, (210, 45, 55, 235) if hov else PILL, r); glyph("power", x + r, y, r * .5, PURE if hov else INK)
+    if pw > .6: txt("Salir", x + r * 2 + S(6), y, 24, PURE, True)
     hits.append((pr, "gbar", 0)); x = pr.right + S(14)
     tr = pygame.Rect(x, y - r, r * 2, r * 2)
-    arect(tr, (210, 45, 55, 235) if delmode else (30, 30, 36, 190), r); glyph("trash", tr.centerx, y, r * .5, WHITE)
+    arect(tr, (210, 45, 55, 235) if delmode else PILL, r); glyph("trash", tr.centerx, y, r * .5, PURE if delmode else INK)
     hits.append((tr, "gbar", 1)); x = tr.right + S(14)
     for i, lab in ((2, "Configuración"), (3, "+ Agregar Juego")):
         br = pygame.Rect(x, y - r, font(S(24), True).size(lab)[0] + S(44), r * 2)
-        arect(br, (255, 255, 255, 70) if br.collidepoint(mx, my) else (30, 30, 36, 190), r)
+        arect(br, (0, 195, 227, 140) if br.collidepoint(mx, my) else PILL, r)
         txt(lab, br.centerx, y, 24, WHITE, True, "c"); hits.append((br, "gbar", i)); x = br.right + S(14)
     bar_end = x
     if delmode:
@@ -547,58 +677,112 @@ def draw_actionbar(t):
         for rc, kind, i in list(hits):
             if kind == "game" and i not in seen:
                 seen.add(i); c = (rc.right - S(8), rc.y + S(8))
-                pygame.draw.circle(screen, (220, 40, 50), c, S(18)); glyph("trash", c[0], c[1], S(8), WHITE)
+                aacircle((220, 40, 50), c, S(18)); glyph("trash", c[0], c[1], S(8), WHITE)
 
 
-def cover_search(q):
+def _get(url, hdr=None, timeout=8):
+    h = dict(BROWSER_UA); h.update(hdr or {})
+    return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout).read()
+
+
+def _valid_img(b):
+    if len(b) < 2000: return False
     try:
-        url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
-            "action": "query", "generator": "search", "gsrsearch": q + " video game", "gsrlimit": 8,
-            "prop": "pageimages", "piprop": "thumbnail", "pithumbsize": 400, "format": "json"})
-        d = json.load(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=10))
-        pages = sorted(d.get("query", {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
-        out = []
-        for p in pages:
-            u = p.get("thumbnail", {}).get("source")
-            if u: out.append((p["title"], urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=10).read()))
-        cs.update(res=out, msg="" if out else "Sin resultados. Prueba otro nombre o carga una imagen.")
-    except Exception:
-        cs.update(res=[], msg="No se pudo conectar. Revisa tu internet.")
+        from PIL import Image
+    except ImportError:
+        return True
+    try:
+        im = Image.open(io.BytesIO(b)); im.load(); return min(im.size) >= 80
+    except Exception: return False
+
+
+def _urls_ddg(q):
+    h = _get("https://duckduckgo.com/?" + urllib.parse.urlencode({"q": q, "iax": "images", "ia": "images"})).decode("utf-8", "ignore")
+    m = re.search(r'vqd=["\']?([\d-]+)', h)
+    if not m: return []
+    d = json.loads(_get("https://duckduckgo.com/i.js?" + urllib.parse.urlencode(
+        {"l": "us-en", "o": "json", "q": q, "vqd": m.group(1), "f": ",,,,,", "p": "1"}), {"Referer": "https://duckduckgo.com/"}))
+    return [r.get("thumbnail") or r.get("image") for r in d.get("results", [])]
+
+
+def _urls_bing(q):
+    h = _get("https://www.bing.com/images/search?" + urllib.parse.urlencode({"q": q, "form": "HDRSC2"})).decode("utf-8", "ignore")
+    return [_html.unescape(u) for u in re.findall(r'turl&quot;:&quot;(.*?)&quot;', h) + re.findall(r'"turl":"(.*?)"', h)]
+
+
+def _urls_itunes(q):
+    d = json.loads(_get("https://itunes.apple.com/search?" + urllib.parse.urlencode({"term": q, "entity": "software", "limit": 8})))
+    return [r.get("artworkUrl512") or r.get("artworkUrl100") for r in d.get("results", [])]
+
+
+def _urls_wiki(q):
+    d = json.loads(_get("https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
+        "action": "query", "generator": "search", "gsrsearch": q, "gsrlimit": 8, "prop": "pageimages",
+        "piprop": "thumbnail", "pithumbsize": 400, "format": "json"})))
+    pages = sorted(d.get("query", {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
+    return [p.get("thumbnail", {}).get("source") for p in pages]
+
+
+def cover_search(name, plat):
+    """Hilo aparte: DuckDuckGo -> Bing -> iTunes -> Wikipedia hasta reunir 5 imágenes válidas (en memoria)."""
+    q = "%s %s caratula cover" % (name.strip(), plat.strip())
+    out, seen = [], set()
+    for lab, fn in (("DuckDuckGo", _urls_ddg), ("Bing", _urls_bing), ("iTunes", _urls_itunes), ("Wikipedia", _urls_wiki)):
+        if len(out) >= 5: break
+        try: urls = fn(q)
+        except Exception: continue
+        for u in urls:
+            if len(out) >= 5: break
+            if not u or u in seen: continue
+            seen.add(u)
+            try:
+                b = _get(u)
+                if _valid_img(b): out.append((lab, b))
+            except Exception: pass
+    cs.update(res=out, msg="" if out else "Sin resultados (revisa tu internet). Puedes cargar una imagen desde la PC.")
     cs["busy"] = False
 
 
-def start_search(q):
+def start_search(name, plat):
     if cs["busy"]: return
-    if not q.strip(): return toast("Escribe primero el nombre del juego")
+    if not name.strip(): return toast("Escribe primero el nombre del juego")
+    try: os.makedirs(COVERS, exist_ok=True)
+    except Exception: pass
     cs.update(busy=True, res=[], msg="", surf=[], sk=None)
-    threading.Thread(target=cover_search, args=(q,), daemon=True).start()
+    threading.Thread(target=cover_search, args=(name, plat), daemon=True).start()
 
 
 def pick_thumb(i):
     try:
-        title, b = cs["res"][i]; os.makedirs(COVERS, exist_ok=True)
-        nm = "".join(c for c in (fdata.get("name") or title) if c.isalnum() or c in " _-").strip() or "cover"
-        p = os.path.join(COVERS, nm + (".png" if b[:4] == b"\x89PNG" else ".jpg"))
-        with open(p, "wb") as f: f.write(b)
-        fdata["cover"] = p; _c.clear(); toast("Carátula guardada en covers/")
+        lab, b = cs["res"][i]; os.makedirs(COVERS, exist_ok=True)
+        nm = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", fdata.get("name") or "cover").strip().rstrip(".") or "cover"
+        p = os.path.join(COVERS, nm + "_caratula.png")
+        try:
+            from PIL import Image
+            Image.open(io.BytesIO(b)).convert("RGB").save(p, "PNG", optimize=True)
+        except ImportError:
+            with open(p, "wb") as f: f.write(b)
+        fdata["cover"] = p; _c.clear()
+        if fedit is not None: cfg["games"][fedit]["cover"] = p; save()
+        toast("Carátula guardada: Caratulas/" + os.path.basename(p))
     except Exception as ex: toast("No se pudo guardar: %s" % ex)
 
 
 def draw_thumbs():
     px = S(110) + int(W * .55) + S(40); g_ = S(14); res = list(cs["res"]); mx, my = pygame.mouse.get_pos()
-    tw = max(S(50), (W - px - S(90) - 3 * g_) // 4); thh = int(tw * 1.35)
-    txt("Buscando carátulas…" if cs["busy"] else ("Elige una carátula:" if res else cs["msg"]), px, S(190), 24, (190, 215, 255), maxw=W - px - S(60))
+    tw = max(S(50), (W - px - S(90) - 4 * g_) // 5); thh = int(tw * 1.35)
+    txt("Buscando..." if cs["busy"] else ("Elige una carátula:" if res else cs["msg"]), px, S(190), 24, (190, 215, 255), maxw=W - px - S(60))
     k = (tw, thh, len(res))
     if cs["sk"] != k:
         cs["surf"] = []
         for _, b in res:
-            try: cs["surf"].append(fill_surf(pygame.image.load(io.BytesIO(b)).convert_alpha(), tw, thh))
+            try: cs["surf"].append(fill_surf(load_img(b), tw, thh))
             except Exception: cs["surf"].append(pygame.Surface((tw, thh)))
         cs["sk"] = k
     for i, s in enumerate(cs["surf"]):
-        r_, c_ = divmod(i, 4); rc = pygame.Rect(px + c_ * (tw + g_), S(230) + r_ * (thh + S(44)), tw, thh)
+        r_, c_ = divmod(i, 5); rc = pygame.Rect(px + c_ * (tw + g_), S(230) + r_ * (thh + S(44)), tw, thh)
         on = rc.collidepoint(mx, my); screen.blit(s, rc.topleft)
-        pygame.draw.rect(screen, (0, 195, 227) if on else WHITE, rc, 4 if on else 1)
+        drect((0, 195, 227) if on else WHITE, rc, 4 if on else 1)
         txt(res[i][0], rc.x, rc.bottom + S(16), 15, (200, 215, 240), maxw=tw); hits.append((rc, "thumb", i))
 
 
@@ -619,7 +803,7 @@ def draw_settings(t):
     for k in range(top, min(len(rows), top + vis)):
         rc = pygame.Rect(S(110), S(200) + (k - top) * S(76), W - S(220), S(66)); hits.append((rc, "srow", k))
         arect(rc, (0, 195, 227, 70) if k == sset else (255, 255, 255, 18), S(14))
-        if k == sset: pygame.draw.rect(screen, (0, 195, 227), rc, 2, border_radius=S(14))
+        if k == sset: drect((0, 195, 227), rc, 2, border_radius=S(14))
         txt(rows[k], rc.x + S(24), rc.centery, 30, maxw=rc.w - S(48))
     txt("Enter/A: editar  ·  Supr/X: eliminar  ·  N: agregar  ·  T/Y: tema  ·  Esc/B/Tab: volver",
         W // 2, H - S(60), 24, (160, 185, 225), a="c")
@@ -633,7 +817,7 @@ def draw_form(t):
     for i, (l, v) in enumerate(rows):
         rc = pygame.Rect(S(110), S(170) + i * S(80), rw, S(70)); hits.append((rc, "frow", i))
         arect(rc, (0, 195, 227, 70) if i == fidx else (255, 255, 255, 18), S(14))
-        if i == fidx: pygame.draw.rect(screen, (0, 195, 227), rc, 2, border_radius=S(14))
+        if i == fidx: drect((0, 195, 227), rc, 2, border_radius=S(14))
         txt(l, rc.x + S(24), rc.centery, 26, b=True, maxw=S(330))
         if v: txt(v, rc.right - S(24), rc.centery, 22, (190, 215, 255), a="r", maxw=rc.w - S(400))
     draw_thumbs()
@@ -735,7 +919,7 @@ def bar_do(n):
     if n == "settings": open_settings()
     elif n == "theme": set_theme(cfg["theme"] + 1)
     elif n == "dark": cfg["dark"] = not cfg["dark"]; save()
-    elif n == "exit": running = False
+    elif n == "exit": start_exit()
 
 
 def nav(a, n, cols):
@@ -753,8 +937,8 @@ def home_act(a):
     if a in ("SET", "X"): return open_settings()
     if a == "THEME": return set_theme(th + 1)
     if a == "DARK": return bar_do("dark")
-    if a == "BACK": return toggle_full()
-    if a == "QUIT": running = False; return
+    if a == "BACK": return set_menu(False) if menu_open else toggle_full()
+    if a == "QUIT": start_exit(); return
     if th == 1:
         items = xmb_items(cat)
         if a in ("L", "R"):
@@ -821,7 +1005,7 @@ def form_act(a):
         elif fidx < 5:
             k, l, kind = FIELDS[fidx]; v = ask(kind, l, fdata.get(k, ""))
             if v is not None: fdata[k] = v
-        elif fidx == 5: start_search(fdata.get("name", ""))
+        elif fidx == 5: start_search(fdata.get("name", ""), fdata.get("console", ""))
         elif fidx == 6:
             if not fdata["name"].strip(): return toast("El nombre es obligatorio")
             if fedit is None: cfg["games"].append(dict(fdata)); sset = len(cfg["games"]) - 1
@@ -838,6 +1022,8 @@ def act(a):
 def mouse(e):
     global sel, bar, fidx, sset
     click = e.type == pygame.MOUSEBUTTONDOWN and e.button == 1
+    if click and menu_open and not any(k in ("mrow", "menu", "avatar") and rc.collidepoint(e.pos) for rc, k, _ in hits):
+        set_menu(False); return
     for rc, kind, i in reversed(hits):
         if not rc.collidepoint(e.pos): continue
         if kind == "game": sel, bar = i, None
@@ -851,7 +1037,10 @@ def mouse(e):
             elif kind == "frow": form_act("OK")
             elif kind == "srow": set_act("OK")
             elif kind == "thumb": pick_thumb(i)
-            elif kind == "avatar": pick_avatar()
+            elif kind == "avatar":
+                if menu_open: set_menu(False); pick_avatar()
+                else: set_menu(True)
+            elif kind == "mrow": menu_pick(i)
             elif kind == "media": media_key((0xB1, 0xB3, 0xB0)[i])
             elif kind == "gbar": gbar_do(i)
         return
@@ -865,10 +1054,12 @@ BTN = {0: "OK", 1: "BACK", 2: "X", 3: "THEME", 4: "DARK", 5: "DARK", 7: "SET"}
 
 
 def main():
-    global W, H, pos, cpos, ipos, sel, proc, running
+    global W, H, pos, cpos, ipos, sel, proc, running, INK, PILL, LIGHT
     try: ctypes.windll.user32.SetProcessDPIAware()
     except Exception: pass
     pygame.init(); pygame.display.set_caption("Emu Launcher"); pygame.key.set_repeat(350, 80)
+    try: os.makedirs(COVERS, exist_ok=True)
+    except Exception: pass
     set_mode(); threading.Thread(target=media_thread, daemon=True).start()
     clock = pygame.time.Clock(); joys = []; axes = {}
     while running:
@@ -876,7 +1067,7 @@ def main():
         W, H = screen.get_size()
         for e in pygame.event.get():
             if e.type == pygame.QUIT: running = False
-            elif proc: continue
+            elif proc or exit_t: continue
             elif e.type == pygame.KEYDOWN:
                 if e.key == pygame.K_F11: toggle_full()
                 elif e.key in KEYS: act(KEYS[e.key])
@@ -899,14 +1090,22 @@ def main():
             proc = None; set_mode(); pygame.event.clear()
         G = games(); sel = max(0, min(sel, len(G) - 1)); xs[1] = max(0, min(xs[1], len(G) - 1))
         k = min(1, dt * 12); pos += (sel - pos) * k; cpos += (cat - cpos) * k; ipos += (xs[cat] - ipos) * k
+        LIGHT = mode == "home" and is_light(); INK = (17, 17, 17) if LIGHT else WHITE
+        PILL = (255, 255, 255, 205) if LIGHT else (30, 30, 36, 190)
         hits.clear()
         if mode == "home":
-            TH_FN[cfg["theme"]](t, G); draw_player(t); draw_avatar(); draw_actionbar(t)
+            TH_FN[cfg["theme"]](t, G); draw_player(t); draw_avatar(); draw_actionbar(t); draw_avatar_menu()
         elif mode == "settings": draw_settings(t)
         else: draw_form(t)
         if time.time() < toast_msg[1]:
-            r = txt(toast_msg[0], W // 2, H - S(160), 28, WHITE, a="c")
-            arect(r.inflate(S(50), S(26)), (0, 0, 0, 200), S(20)); txt(toast_msg[0], W // 2, H - S(160), 28, WHITE, a="c")
+            r = txt(toast_msg[0], W // 2, H - S(160), 28, PURE, a="c")
+            arect(r.inflate(S(50), S(26)), (0, 0, 0, 200), S(20)); txt(toast_msg[0], W // 2, H - S(160), 28, PURE, a="c")
+        if exit_t:
+            p = min(1.0, (time.time() - exit_t) / .4); R = math.hypot(W, H) / 2 * (1 - p) ** 1.5
+            ov = pygame.Surface((W // 4, H // 4), pygame.SRCALPHA); ov.fill((0, 0, 0, 255))
+            pygame.draw.circle(ov, (0, 0, 0, 0), (W // 8, H // 8), int(R / 4))
+            screen.blit(pygame.transform.smoothscale(ov, (W, H)), (0, 0))
+            if p >= 1: running = False
         pygame.display.flip()
     pygame.quit()
 
