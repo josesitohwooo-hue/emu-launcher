@@ -1141,8 +1141,7 @@ def main():
     global W, H, pos, cpos, ipos, sel, proc, running, INK, PILL, LIGHT
     try: ctypes.windll.user32.SetProcessDPIAware()
     except Exception: pass
-    pygame.init(); pygame.display.set_caption("Emulador Universal")
-except Exception: pass; pygame.key.set_repeat(350, 80)
+    pygame.init(); pygame.display.set_caption("Emulador Universal"); pygame.key.set_repeat(350, 80)
     try: os.makedirs(COVERS, exist_ok=True)
     except Exception: pass
     set_mode(); threading.Thread(target=media_thread, daemon=True).start()
