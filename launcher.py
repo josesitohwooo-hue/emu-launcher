@@ -759,7 +759,7 @@ def draw_actionbar(t):
     tr = pygame.Rect(x, y - r, r * 2, r * 2)
     arect(tr, (210, 45, 55, 235) if delmode else PILL, r); glyph("trash", tr.centerx, y, r * .5, PURE if delmode else INK)
     hits.append((tr, "gbar", 1)); x = tr.right + S(14)
-        bar_end = x
+    bar_end = x
     if delmode:
         txt("MODO BORRAR: clic en un juego (o Enter) para eliminarlo", W // 2, S(118), 24, (255, 120, 120), True, "c", sh=True)
         seen = set()
