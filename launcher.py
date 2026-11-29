@@ -1,3 +1,4 @@
+
 # -*- coding: utf-8 -*-
 """Emu Launcher: lanzador de emuladores con 5 temas (PS4, PS3, Switch, Vita, Wii).
 Dependencia: pygame. tkinter (incluido en Python) se usa solo para los diálogos de archivos."""
@@ -723,24 +724,30 @@ def _urls_wiki(q):
     return [p.get("thumbnail", {}).get("source") for p in pages]
 
 
+def _urls_google(q):
+    h = _get("https://google.com?" + urllib.parse.urlencode({"q": q, "tbm": "isch", "hl": "es", "safe": "off"})).decode("utf-8", "ignore")
+    urls = re.findall(r'\["(https?://[^"]+\.(?:jpg|jpeg|png|webp)[^"]*)",\d+,\d+\]', h, re.I)
+    if not urls:
+        urls = [u for u in re.findall(r'https?://[^"\'\s<>]+\.(?:jpg|jpeg|png|webp)', h, re.I) if "gstatic.com" not in u and "google.com" not in u]
+    return urls
+
+
 def cover_search(name, plat):
-    """Hilo aparte: DuckDuckGo -> Bing -> iTunes -> Wikipedia hasta reunir 5 imágenes válidas (en memoria)."""
     q = "%s %s caratula cover" % (name.strip(), plat.strip())
     out, seen = [], set()
-    for lab, fn in (("DuckDuckGo", _urls_ddg), ("Bing", _urls_bing), ("iTunes", _urls_itunes), ("Wikipedia", _urls_wiki)):
+    try: urls = _urls_google(q)
+    except Exception: urls = []
+    for u in urls:
         if len(out) >= 5: break
-        try: urls = fn(q)
-        except Exception: continue
-        for u in urls:
-            if len(out) >= 5: break
-            if not u or u in seen: continue
-            seen.add(u)
-            try:
-                b = _get(u)
-                if _valid_img(b): out.append((lab, b))
-            except Exception: pass
-    cs.update(res=out, msg="" if out else "Sin resultados (revisa tu internet). Puedes cargar una imagen desde la PC.")
+        if not u or u in seen: continue
+        seen.add(u)
+        try:
+            b = _get(u)
+            if _valid_img(b): out.append(("Google", b))
+        except Exception: pass
+    cs.update(res=out, msg="" if out else "Sin resultados en Google. Puedes cargar una imagen desde la PC.")
     cs["busy"] = False
+
 
 
 def start_search(name, plat):
