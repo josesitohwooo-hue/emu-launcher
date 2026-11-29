@@ -695,6 +695,52 @@ def draw_player(t):
 
 
 
+rmenu_open = False; rmenu_a = 0.0
+
+def set_rmenu(v):
+    global rmenu_open
+    rmenu_open = v
+
+def edit_username():
+    v = ask("text", "Nombre de usuario", cfg.get("username", "Usuario"))
+    if v and v.strip():
+        cfg["username"] = v.strip()
+        save()
+
+def draw_right_drawer():
+    global rmenu_a, screen
+    rmenu_a += ((1.0 if rmenu_open else 0.0) - rmenu_a) * .3
+    mx, my = pygame.mouse.get_pos()
+    br = pygame.Rect(W - S(74), S(38), S(48), S(48))
+    arect(br, (0, 195, 227, 130) if br.collidepoint(mx, my) or rmenu_open else PILL, S(14))
+    arect(br, INK + (70,), S(14), 2)
+    for k in (-1, 0, 1):
+        y_l = br.centery + k * S(9)
+        pygame.draw.line(screen, INK, (br.x + S(12), y_l), (br.right - S(12), y_l), max(2, S(3)))
+    hits.append((br, "rbtn", 0))
+    if rmenu_a < .02: return
+    w, h = S(280), S(168)
+    x = W - int((w + S(26)) * rmenu_a)
+    y = S(98)
+    rows = []
+    tmp = pygame.Surface((w, h), pygame.SRCALPHA); real = screen; screen = tmp
+    try:
+        arect((0, 0, w, h), (255, 255, 255, 238) if LIGHT else (24, 28, 44, 238), S(22))
+        arect((0, 0, w, h), INK + (90,), S(22), 2)
+        for i, lab in enumerate(["+ Agregar juego", "Opciones"]):
+            rc = pygame.Rect(S(16), S(20) + i * S(68), w - S(32), S(54))
+            ab = rc.move(x, y); on = ab.collidepoint(mx, my)
+            if on: arect(rc, (0, 195, 227, 120), S(14))
+            txt(lab, rc.x + S(18), rc.centery, 24, WHITE, True, maxw=rc.w - S(36))
+            rows.append((ab, i))
+    finally:
+        screen = real
+    tmp.set_alpha(int(255 * rmenu_a)); screen.blit(tmp, (x, y))
+    if rmenu_open:
+        hits.append((pygame.Rect(x, y, w, h), "rmenu", 0))
+        for ab, i in rows: hits.append((ab, "rrow", i))
+
+
 def start_exit():
     global exit_t
     if not exit_t: exit_t = time.time()
