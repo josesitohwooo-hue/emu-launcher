@@ -68,7 +68,7 @@ discord_rpc = DiscordRPC()
 BASE = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
 CFG_PATH = os.path.join(BASE, "config.json")
 THEMES = ["PlayStation 4", "PlayStation 3", "Nintendo Switch", "PS Vita", "Nintendo Wii"]
-BARS = {2: [("Ajustes", "settings", "gear"), ("Tema", "theme", "theme"), ("Claro/Oscuro", "dark", "sun"), ("Salir", "exit", "power")],
+BARS = {2: [("Ajustes", "settings", "gear"), ("Tema", "theme", "theme"), ("Salir", "exit", "power")],
         4: [("Ajustes", "settings", "gear"), ("Salir", "exit", "power")]}
 FIELDS = [("name", "Nombre del juego", "text"), ("console", "Plataforma", "plat"),
           ("emu", "Ejecutable (.exe)", "exe"), ("rom", "ROM / ISO / EBOOT", "rom"), ("cover", "Cargar portada (PC)", "img")]
@@ -89,7 +89,7 @@ def load_cfg():
             d = json.load(f)
     except Exception:
         d = {}
-    d.setdefault("theme", 0); d.setdefault("dark", False); d.setdefault("games", []); d.setdefault("username", "Usuario"); d.setdefault("username", "Usuario")
+    d.setdefault("theme", 0); d["dark"] = True; d.setdefault("games", []); d.setdefault("username", "Usuario"); d.setdefault("username", "Usuario")
     return d
 
 
@@ -230,7 +230,7 @@ def cover(g, w, h, r=0):
 
 
 def status(xr, y, col, sz=30, pill=True):
-    s = datetime.datetime.now().strftime("%H:%M"); w = font(S(sz), True).size(s)[0]; hh = S(sz) + S(20)
+    s = datetime.datetime.now().strftime("%I:%M %p"); w = font(S(sz), True).size(s)[0]; hh = S(sz) + S(20)
     if pill: arect((xr - w - S(28), y - hh // 2, w + S(28), hh), PILL, hh // 2)
     txt(s, xr - S(14), y, sz, col, True, "r")
 
@@ -349,7 +349,7 @@ def th_ps3(t, G):
 
 
 def th_switch(t, G):
-    dark = not is_light(); bg = (45, 45, 45) if dark else (235, 235, 235); fg = (235, 235, 235) if dark else (45, 45, 45)
+    dark = not is_light(); bg = (30, 32, 38); fg = (238, 240, 245)
     if not custom_bg(): screen.fill(bg)
     status(W - S(95), S(62), fg)
     sz, gap, y = S(320), S(44), int(H * .30)
@@ -400,8 +400,8 @@ def th_vita(t, G):
 _wb = {}
 def th_wii(t, G):
     if (W, H) not in _wb:
-        s = pygame.Surface((W, H)); s.fill((250, 250, 250))
-        for y in range(0, H, S(7)): pygame.draw.line(s, (240, 240, 242), (0, y), (W, y), max(1, S(2)))
+        s = pygame.Surface((W, H)); s.fill((26, 28, 36))
+        for y in range(0, H, S(7)): pygame.draw.line(s, (36, 39, 50), (0, y), (W, y), max(1, S(2)))
         _wb[(W, H)] = s
     if not custom_bg(): screen.blit(_wb[(W, H)], (0, 0))
     cw, ch, gp = S(340), S(190), S(36); gx = (W - (4 * cw + 3 * gp)) // 2; gy = S(60); page = sel // 12; blue = (52, 190, 237)
@@ -420,8 +420,8 @@ def th_wii(t, G):
         bt = pygame.Rect(ib.right - S(270), ib.y + S(10), S(250), S(60))
         drect(blue, bt, border_radius=S(30)); txt("Comenzar", bt.centerx, bt.centery, 30, WHITE, True, "c")
         hits.append((ib, "game", sel))
-    pygame.draw.ellipse(screen, (200, 205, 212), (-int(W * .12), H - S(158), int(W * 1.24), S(700)))
-    pygame.draw.ellipse(screen, (226, 230, 234), (-int(W * .12), H - S(150), int(W * 1.24), S(700)))
+    pygame.draw.ellipse(screen, (60, 68, 84), (-int(W * .12), H - S(158), int(W * 1.24), S(700)))
+    pygame.draw.ellipse(screen, (38, 42, 54), (-int(W * .12), H - S(150), int(W * 1.24), S(700)))
     for j, (lab, _, gl) in enumerate(BARS[4]):
         cx, cy = (bar_end + S(100) if j == 0 else W - S(170)), H - S(80)
         aacircle(WHITE, (cx, cy), S(62)); aacircle((185, 190, 198), (cx, cy), S(62), 4)
@@ -429,7 +429,7 @@ def th_wii(t, G):
         if bar == j: aacircle(blue, (cx, cy), S(66), S(6))
         hits.append((pygame.Rect(cx - S(62), cy - S(62), S(124), S(124)), "bar", j))
     n = datetime.datetime.now()
-    txt(n.strftime("%H:%M"), W // 2, H - S(95), 64, INK, True, "c", fn="consolas,couriernew")
+    txt(n.strftime("%I:%M %p"), W // 2, H - S(95), 64, INK, True, "c", fn="consolas,couriernew")
     txt("%s %d/%d" % (DIAS[n.weekday()], n.day, n.month), W // 2, H - S(40), 26, INK, a="c", fn="consolas,couriernew")
     if len(G) > 12: txt("%d/%d" % (page + 1, (len(G) - 1) // 12 + 1), W - S(60), gy + S(10), 22, INK, a="r")
 
@@ -461,16 +461,7 @@ def fill_surf(im, w, h):
 
 
 _lum = {}
-def is_light():
-    p = cfg.get("bg", {}).get(str(cfg["theme"]))
-    if p:
-        k = (p, W, H)
-        if k not in _lum:
-            sf = _bgc.get(k)
-            if sf is None: return cfg["theme"] == 4
-            c = pygame.transform.average_color(sf); _lum[k] = (.2126 * c[0] + .7152 * c[1] + .0722 * c[2]) > 150
-        return _lum[k]
-    return cfg["theme"] == 4 or (cfg["theme"] == 2 and not cfg["dark"])
+def is_light(): return False
 
 
 _bgc = {}
