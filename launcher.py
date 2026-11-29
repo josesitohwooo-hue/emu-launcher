@@ -617,135 +617,83 @@ def marq(s, x, y, sz, mw, t, b=False):
     txt(s, x - off, y, sz, WHITE, b); txt(s, x - off + w + S(50), y, sz, WHITE, b); screen.set_clip(old)
 
 
+_player_exp = 0.0
+_player_until = 0.0
+
+def expand_player():
+    global _player_until
+    _player_until = time.time() + 5.0
+
 def draw_player(t):
-    w, h = S(580), S(80); rc = pygame.Rect((W - w) // 2, S(14), w, h)
-    arect(rc, PILL, h // 2); arect(rc, INK + (70,), h // 2, 2)
-    d = h - S(14); cx, cy = rc.x + S(7) + d // 2, rc.centery; mx, my = pygame.mouse.get_pos(); ok = media["ok"]
+    global _player_exp, _player_until
+    target = 1.0 if time.time() < _player_until else 0.0
+    _player_exp += (target - _player_exp) * .22
+    if _player_exp < .01: _player_exp = 0.0
+    if _player_exp > .99: _player_exp = 1.0
+
+    h = S(80)
+    w = int(h + (S(580) - h) * _player_exp)
+    rc = pygame.Rect((W - w) // 2, S(14), w, h)
+    arect(rc, PILL, h // 2)
+    arect(rc, INK + (70,), h // 2, 2)
+
+    d = h - S(14)
+    cx, cy = rc.x + S(7) + d // 2, rc.centery
+    mx, my = pygame.mouse.get_pos()
+    ok = media["ok"]
     th = media["thumb"] if ok else None
+
     if _md["k"] != th:
         _md["k"] = th; _md["im"] = None
         if th:
             try: _md["im"] = square(load_img(th))
             except Exception: pass
-    if ok and media["playing"]: _md["ang"] = (_md["ang"] + (t - _md["lt"]) * 45) % 360
-    _md["lt"] = t; im = _md["im"]
+    if ok and media["playing"]:
+        _md["ang"] = (_md["ang"] + (t - _md["lt"]) * 45) % 360
+    _md["lt"] = t
+    im = _md["im"]
     key = ("c", id(im), d) if im is not None else ("v", d)
-    if _md["dk"] != key: _md["dk"] = key; _md["disc"] = circ(im, d) if im is not None else vinyl(d)
-    rot = pygame.transform.rotozoom(_md["disc"], -_md["ang"], 1); screen.blit(rot, rot.get_rect(center=(cx, cy)))
-    if im is not None: aacircle((20, 20, 25), (cx, cy), max(3, d // 10))
+    if _md["dk"] != key:
+        _md["dk"] = key
+        _md["disc"] = circ(im, d) if im is not None else vinyl(d)
+
+    rot = pygame.transform.rotozoom(_md["disc"], -_md["ang"], 1)
+    screen.blit(rot, rot.get_rect(center=(cx, cy)))
+    if im is not None:
+        aacircle((20, 20, 25), (cx, cy), max(3, d // 10))
     aacircle(INK, (cx, cy), d // 2, 2)
-    tx = cx + d // 2 + S(16); bx = rc.right - S(150); mw = bx - tx; has = ok and media["title"]
-    marq(media["title"] if has else "Nada reproduciéndose", tx, rc.y + S(24), 22, mw, t, True)
-    marq(media["artist"] if has else "Abre Spotify o cualquier reproductor", tx, rc.y + S(48), 17, mw, t)
-    dur = media["dur"] if ok else 0
-    if dur:
-        p = min(media["pos"] + ((time.time() - media["stamp"]) if media["playing"] else 0), dur)
-        by = rc.bottom - S(11); bw = mw - S(100)
-        pygame.draw.line(screen, (130, 130, 140), (tx, by), (tx + bw, by), S(4))
-        pygame.draw.line(screen, (30, 215, 96), (tx, by), (tx + int(bw * p / dur), by), S(4))
-        txt("%s / %s" % (fmt(p), fmt(dur)), tx + bw + S(10), by, 14, WHITE)
-    for i in range(3):
-        x_, y_ = rc.right - S(112) + i * S(42), rc.centery; r = S(17); s = S(7)
-        br = pygame.Rect(x_ - r, y_ - r, r * 2, r * 2); hits.append((br, "media", i))
-        if br.collidepoint(mx, my): arect(br, (0, 195, 227, 110), r)
-        if i == 1:
-            if media["playing"]:
-                for o in (-S(5), S(2)): drect(INK, (x_ + o, y_ - s, S(4), s * 2))
-            else: tri(x_, y_, s, INK)
-        else:
-            tri(x_ + (S(2) if i == 0 else -S(2)), y_, s, INK, i == 0)
-            drect(INK, (x_ - s - S(3) if i == 0 else x_ + s, y_ - s, S(3), s * 2))
+
+    # Hitbox del disco para expandir/reiniciar los 5 segundos al hacer clic
+    hits.append((pygame.Rect(cx - d // 2, cy - d // 2, d, d), "player_disc", 0))
+
+    if _player_exp > .25:
+        old_clip = screen.get_clip()
+        screen.set_clip(rc.inflate(-S(8), -S(4)))
+        tx = cx + d // 2 + S(16); bx = rc.right - S(150); mw = max(S(40), bx - tx)
+        has = ok and media["title"]
+        marq(media["title"] if has else "Nada reproduciéndose", tx, rc.y + S(24), 22, mw, t, True)
+        marq(media["artist"] if has else "Abre Spotify o cualquier reproductor", tx, rc.y + S(48), 17, mw, t)
+        dur = media["dur"] if ok else 0
+        if dur:
+            p = min(media["pos"] + ((time.time() - media["stamp"]) if media["playing"] else 0), dur)
+            by = rc.bottom - S(11); bw = max(S(30), mw - S(100))
+            pygame.draw.line(screen, (130, 130, 140), (tx, by), (tx + bw, by), S(4))
+            pygame.draw.line(screen, (30, 215, 96), (tx, by), (tx + int(bw * p / dur), by), S(4))
+            txt("%s / %s" % (fmt(p), fmt(dur)), tx + bw + S(10), by, 14, WHITE)
+        for i in range(3):
+            x_, y_ = rc.right - S(112) + i * S(42), rc.centery; r = S(17); s = S(7)
+            br = pygame.Rect(x_ - r, y_ - r, r * 2, r * 2); hits.append((br, "media", i))
+            if br.collidepoint(mx, my): arect(br, (0, 195, 227, 110), r)
+            if i == 1:
+                if media["playing"]:
+                    for o in (-S(5), S(2)): drect(INK, (x_ + o, y_ - s, S(4), s * 2))
+                else: tri(x_, y_, s, INK)
+            else:
+                tri(x_ + (S(2) if i == 0 else -S(2)), y_, s, INK, i == 0)
+                drect(INK, (x_ - s - S(3) if i == 0 else x_ + s, y_ - s, S(3), s * 2))
+        screen.set_clip(old_clip)
 
 
-rmenu_open = False; rmenu_a = 0.0
-
-def set_rmenu(v):
-    global rmenu_open
-    rmenu_open = v
-
-def edit_username():
-    v = ask("text", "Nombre de usuario", cfg.get("username", "Usuario"))
-    if v and v.strip():
-        cfg["username"] = v.strip()
-        save()
-
-def draw_right_drawer():
-    global rmenu_a, screen
-    rmenu_a += ((1.0 if rmenu_open else 0.0) - rmenu_a) * .3
-    mx, my = pygame.mouse.get_pos()
-    br = pygame.Rect(W - S(74), S(38), S(48), S(48))
-    arect(br, (0, 195, 227, 130) if br.collidepoint(mx, my) or rmenu_open else PILL, S(14))
-    arect(br, INK + (70,), S(14), 2)
-    for k in (-1, 0, 1):
-        y_l = br.centery + k * S(9)
-        pygame.draw.line(screen, INK, (br.x + S(12), y_l), (br.right - S(12), y_l), max(2, S(3)))
-    hits.append((br, "rbtn", 0))
-    if rmenu_a < .02: return
-    w, h = S(280), S(168)
-    x = W - int((w + S(26)) * rmenu_a)
-    y = S(98)
-    rows = []
-    tmp = pygame.Surface((w, h), pygame.SRCALPHA); real = screen; screen = tmp
-    try:
-        arect((0, 0, w, h), (255, 255, 255, 238) if LIGHT else (24, 28, 44, 238), S(22))
-        arect((0, 0, w, h), INK + (90,), S(22), 2)
-        for i, lab in enumerate(["+ Agregar juego", "Opciones"]):
-            rc = pygame.Rect(S(16), S(20) + i * S(68), w - S(32), S(54))
-            ab = rc.move(x, y); on = ab.collidepoint(mx, my)
-            if on: arect(rc, (0, 195, 227, 120), S(14))
-            txt(lab, rc.x + S(18), rc.centery, 24, WHITE, True, maxw=rc.w - S(36))
-            rows.append((ab, i))
-    finally:
-        screen = real
-    tmp.set_alpha(int(255 * rmenu_a)); screen.blit(tmp, (x, y))
-    if rmenu_open:
-        hits.append((pygame.Rect(x, y, w, h), "rmenu", 0))
-        for ab, i in rows: hits.append((ab, "rrow", i))
-
-rmenu_open = False; rmenu_a = 0.0
-
-def set_rmenu(v):
-    global rmenu_open
-    rmenu_open = v
-
-def edit_username():
-    v = ask("text", "Nombre de usuario", cfg.get("username", "Usuario"))
-    if v and v.strip():
-        cfg["username"] = v.strip()
-        save()
-
-def draw_right_drawer():
-    global rmenu_a, screen
-    rmenu_a += ((1.0 if rmenu_open else 0.0) - rmenu_a) * .3
-    mx, my = pygame.mouse.get_pos()
-    br = pygame.Rect(W - S(74), S(38), S(48), S(48))
-    arect(br, (0, 195, 227, 130) if br.collidepoint(mx, my) or rmenu_open else PILL, S(14))
-    arect(br, INK + (70,), S(14), 2)
-    for k in (-1, 0, 1):
-        y_l = br.centery + k * S(9)
-        pygame.draw.line(screen, INK, (br.x + S(12), y_l), (br.right - S(12), y_l), max(2, S(3)))
-    hits.append((br, "rbtn", 0))
-    if rmenu_a < .02: return
-    w, h = S(280), S(168)
-    x = W - int((w + S(26)) * rmenu_a)
-    y = S(98)
-    rows = []
-    tmp = pygame.Surface((w, h), pygame.SRCALPHA); real = screen; screen = tmp
-    try:
-        arect((0, 0, w, h), (255, 255, 255, 238) if LIGHT else (24, 28, 44, 238), S(22))
-        arect((0, 0, w, h), INK + (90,), S(22), 2)
-        for i, lab in enumerate(["+ Agregar juego", "Opciones"]):
-            rc = pygame.Rect(S(16), S(20) + i * S(68), w - S(32), S(54))
-            ab = rc.move(x, y); on = ab.collidepoint(mx, my)
-            if on: arect(rc, (0, 195, 227, 120), S(14))
-            txt(lab, rc.x + S(18), rc.centery, 24, WHITE, True, maxw=rc.w - S(36))
-            rows.append((ab, i))
-    finally:
-        screen = real
-    tmp.set_alpha(int(255 * rmenu_a)); screen.blit(tmp, (x, y))
-    if rmenu_open:
-        hits.append((pygame.Rect(x, y, w, h), "rmenu", 0))
-        for ab, i in rows: hits.append((ab, "rrow", i))
 
 def start_exit():
     global exit_t
@@ -773,7 +721,7 @@ def draw_avatar_menu():
     tmp = pygame.Surface((w, h), pygame.SRCALPHA); real = screen; screen = tmp
     try:
         arect((0, 0, w, h), (255, 255, 255, 228) if LIGHT else (24, 28, 44, 228), S(26)); arect((0, 0, w, h), INK + (90,), S(26), 2)
-        ur = pygame.Rect(S(16), S(16), w - S(32), S(48)); u_ab = ur.move(x, y); arect(ur, (0, 195, 227, 90) if u_ab.collidepoint(mx, my) else (255, 255, 255, 18), S(12)); txt(cfg.get("username", "Usuario") , S(28), S(40), 28, WHITE, True, maxw=w - S(56)); rows.append((u_ab, -1))
+        ur = pygame.Rect(S(16), S(16), w - S(32), S(48)); u_ab = ur.move(x, y); arect(ur, (0, 195, 227, 90) if u_ab.collidepoint(mx, my) else (255, 255, 255, 18), S(12)); txt(cfg.get("username", "Usuario"), S(28), S(40), 28, WHITE, True, maxw=w - S(56)); rows.append((u_ab, -1))
         for i, lab in enumerate(["Cambiar foto de perfil"] + [n for n, _ in MENU]):
             rc = pygame.Rect(S(16), S(84) + i * S(54) + (S(10) if i else 0), w - S(32), S(46))
             ab = rc.move(x, y); on = ab.collidepoint(mx, my); cur = i > 0 and MENU[i - 1][1] == cfg["theme"]
@@ -1209,7 +1157,8 @@ def mouse(e):
                 if menu_open: set_menu(False); pick_avatar()
                 else: set_menu(True)
             elif kind == "mrow": menu_pick(i)
-            elif kind == "media": media_key((0xB1, 0xB3, 0xB0)[i])
+            elif kind == "player_disc": expand_player()
+            elif kind == "media": expand_player(); media_key((0xB1, 0xB3, 0xB0)[i])
             elif kind == "gbar": gbar_do(i)
             elif kind == "rbtn": set_rmenu(not rmenu_open)
             elif kind == "rrow":
