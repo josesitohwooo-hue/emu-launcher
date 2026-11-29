@@ -1,4 +1,3 @@
-
 # -*- coding: utf-8 -*-
 """Emu Launcher: lanzador de emuladores con 5 temas (PS4, PS3, Switch, Vita, Wii).
 Dependencia: pygame. tkinter (incluido en Python) se usa solo para los diálogos de archivos."""
@@ -7,6 +6,64 @@ import urllib.request, urllib.parse, re, html as _html
 import tkinter as tk
 from tkinter import filedialog, simpledialog, messagebox
 import pygame
+
+import struct
+
+class DiscordRPC:
+    def __init__(self, client_id="1312145678901234567"):
+        self.cid = client_id
+        self.pipe = None
+        self.state = "En el menú"
+        self.details = "Emulador Universal"
+        self.start_ts = int(time.time())
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def set_activity(self, details, state):
+        self.details = details
+        self.state = state
+        self.start_ts = int(time.time())
+
+    def _send(self, op, payload):
+        data = json.dumps(payload).encode("utf-8")
+        self.pipe.write(struct.pack("<II", op, len(data)) + data)
+        self.pipe.flush()
+
+    def _loop(self):
+        while running:
+            if self.pipe is None:
+                for i in range(10):
+                    try:
+                        self.pipe = open(r"\\.\pipe\discord-ipc-%d" % i, "r+b", buffering=0)
+                        self._send(0, {"v": 1, "client_id": self.cid})
+                        self.pipe.read(1024)
+                        break
+                    except Exception:
+                        self.pipe = None
+                if self.pipe is None:
+                    time.sleep(5)
+                    continue
+            try:
+                self._send(1, {
+                    "cmd": "SET_ACTIVITY",
+                    "args": {
+                        "pid": os.getpid(),
+                        "activity": {
+                            "details": self.details,
+                            "state": self.state,
+                            "timestamps": {"start": self.start_ts},
+                            "assets": {"large_text": "Emulador Universal"}
+                        }
+                    },
+                    "nonce": str(time.time())
+                })
+                self.pipe.read(1024)
+            except Exception:
+                try: self.pipe.close()
+                except Exception: pass
+                self.pipe = None
+            time.sleep(4)
+
+discord_rpc = DiscordRPC()
 
 BASE = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
 CFG_PATH = os.path.join(BASE, "config.json")
@@ -913,6 +970,7 @@ def launch(g):
                 subprocess.Popen(cmd, cwd=emu_dir, env=clean_env(), creationflags=subprocess.CREATE_NO_WINDOW)
         else:
             proc = subprocess.Popen([emu_abs] if pc else [emu_abs, rom], cwd=emu_dir, env=clean_env())
+        discord_rpc.set_activity("Emulador Universal", "Jugando: %s (%s)" % (g.get("name", "Juego"), g.get("console", "Consola")))
         toast("Iniciando %s..." % g.get("name", "juego"))
     except Exception as ex:
         proc = None; toast("Error al iniciar: %s" % ex)
@@ -1083,7 +1141,7 @@ def main():
     global W, H, pos, cpos, ipos, sel, proc, running, INK, PILL, LIGHT
     try: ctypes.windll.user32.SetProcessDPIAware()
     except Exception: pass
-    pygame.init(); pygame.display.set_caption("Emu Launcher"); pygame.key.set_repeat(350, 80)
+    pygame.init(); pygame.display.set_caption("Emulador Universal"); ico_p = os.path.join(getattr(sys, "_MEIPASS", BASE), "icon.ico"); pygame.display.set_icon(pygame.image.load(ico_p)) if os.path.exists(ico_p) else None; pygame.key.set_repeat(350, 80)
     try: os.makedirs(COVERS, exist_ok=True)
     except Exception: pass
     set_mode(); threading.Thread(target=media_thread, daemon=True).start()
