@@ -770,7 +770,7 @@ def menu_pick(i):
     else: set_theme(MENU[i - 1][1])
 
 
-def draw_avatar_menu(); draw_right_drawer(); draw_right_drawer():
+def draw_avatar_menu():
     global menu_a, screen
     menu_a += ((1.0 if menu_open else 0.0) - menu_a) * .3
     if menu_a < .02: return
