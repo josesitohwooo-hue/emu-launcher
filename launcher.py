@@ -133,7 +133,7 @@ def txt(s, x, y, sz=30, col=WHITE, b=False, a="l", sh=False, maxw=None, fn="sego
     if maxw:
         while sz > 14 and font(S(sz), b, fn).size(s)[0] > maxw: sz -= 2
         if font(S(sz), b, fn).size(s)[0] > maxw:
-            while len(s) > 3 and font(S(sz), b, fn).size(s + "…")[0] > maxw: s = s[:-1]
+            while len(s) > 3 and font(S(sz), b, fn).size(s)[0] > maxw: s = s[:-1]
             s += "…"
     f = font(S(sz), b, fn)
     img = f.render(s, True, col)
@@ -281,12 +281,7 @@ def legend(items, fg):
 def th_ps4(t, G):
     if not custom_bg(): screen.blit(grad((0, 55, 145), (0, 112, 209)), (0, 0)); waves(t)
     status(W - S(150), S(58), WHITE)
-    rc = pygame.Rect(W - S(120), S(38), S(56), S(40))
-    drect(WHITE, (rc.x, rc.y + S(10), rc.w, rc.h - S(10)), 3, border_radius=S(6))
-    drect(WHITE, (rc.x + S(16), rc.y, S(24), S(14)), 3, border_radius=4)
-    pygame.draw.line(screen, WHITE, (rc.x, rc.centery + S(4)), (rc.right, rc.centery + S(4)), 2)
-    hits.append((rc, "set", 0))
-    if not G:
+        if not G:
         txt("No hay juegos. Pulsa Tab o C para añadir.", W // 2, H // 2, 40, a="c"); return
     big, sm, gap, x0 = S(430), S(210), S(26), S(120); yb = S(250) + big
     g = G[sel]; bx, by = x0, yb - big
@@ -778,7 +773,7 @@ def draw_avatar_menu():
     tmp = pygame.Surface((w, h), pygame.SRCALPHA); real = screen; screen = tmp
     try:
         arect((0, 0, w, h), (255, 255, 255, 228) if LIGHT else (24, 28, 44, 228), S(26)); arect((0, 0, w, h), INK + (90,), S(26), 2)
-        ur = pygame.Rect(S(16), S(16), w - S(32), S(48)); u_ab = ur.move(x, y); arect(ur, (0, 195, 227, 90) if u_ab.collidepoint(mx, my) else (255, 255, 255, 18), S(12)); txt(cfg.get("username", "Usuario") + "  ✎", S(28), S(40), 28, WHITE, True, maxw=w - S(56)); rows.append((u_ab, -1))
+        ur = pygame.Rect(S(16), S(16), w - S(32), S(48)); u_ab = ur.move(x, y); arect(ur, (0, 195, 227, 90) if u_ab.collidepoint(mx, my) else (255, 255, 255, 18), S(12)); txt(cfg.get("username", "Usuario") , S(28), S(40), 28, WHITE, True, maxw=w - S(56)); rows.append((u_ab, -1))
         for i, lab in enumerate(["Cambiar foto de perfil"] + [n for n, _ in MENU]):
             rc = pygame.Rect(S(16), S(84) + i * S(54) + (S(10) if i else 0), w - S(32), S(46))
             ab = rc.move(x, y); on = ab.collidepoint(mx, my); cur = i > 0 and MENU[i - 1][1] == cfg["theme"]
@@ -816,11 +811,7 @@ def draw_actionbar(t):
     tr = pygame.Rect(x, y - r, r * 2, r * 2)
     arect(tr, (210, 45, 55, 235) if delmode else PILL, r); glyph("trash", tr.centerx, y, r * .5, PURE if delmode else INK)
     hits.append((tr, "gbar", 1)); x = tr.right + S(14)
-    for i, lab in ((2, "Configuración"), (3, "+ Agregar Juego")):
-        br = pygame.Rect(x, y - r, font(S(24), True).size(lab)[0] + S(44), r * 2)
-        arect(br, (0, 195, 227, 140) if br.collidepoint(mx, my) else PILL, r)
-        txt(lab, br.centerx, y, 24, WHITE, True, "c"); hits.append((br, "gbar", i)); x = br.right + S(14)
-    bar_end = x
+        bar_end = x
     if delmode:
         txt("MODO BORRAR: clic en un juego (o Enter) para eliminarlo", W // 2, S(118), 24, (255, 120, 120), True, "c", sh=True)
         seen = set()
